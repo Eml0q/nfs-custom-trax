@@ -8,6 +8,7 @@
 #include "config.h"
 #include "log.h"
 #include "media/audio.h"
+#include "media/browser.h"
 #include "media/smtc.h"
 #include "scanner.h"
 #include "text.h"
@@ -132,7 +133,8 @@ DWORD WINAPI thread(LPVOID) {
 
     log::write(std::string("Saltando (") + library::toString(cat) + "): " + text::toUtf8(track.artist) + " - " +
                text::toUtf8(track.title));
-    smtc::next();
+    // Con la extensión del navegador se va directo a una canción válida; si no, a la siguiente.
+    if (!browser::active() || !browser::playAllowed(mode)) smtc::next();
     lastSkip = GetTickCount();
     ++skips;
   }

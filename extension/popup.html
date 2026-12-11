@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <h1>NFS Custom Trax</h1>
+  <div class="row"><span>Juego</span><b id="game">…</b></div>
+  <div class="row"><span>YouTube Music</span><b id="tab">…</b></div>
+  <div class="row"><span>Sonando</span><b id="track">—</b></div>
+  <div class="row"><span>Canciones leídas</span><b id="count">0</b></div>
+
+  <label for="link">Link de la playlist de YouTube Music</label>
+  <input id="link" type="url" placeholder="https://music.youtube.com/playlist?list=..." />
+  <button id="open">Abrir playlist</button>
+  <p class="hint">Ábrela antes de entrar al juego y deja la pestaña abierta. Para que salgan todas las
+    canciones, abre la cola ("A continuación") y baja hasta el final una vez.</p>
+  <p id="error" class="error"></p>
+
+  <details>
+    <summary>Avanzado</summary>
+    <label for="port">Puerto (igual que en NFSMusicPlayer.ini)</label>
+    <input id="port" type="number" min="1024" max="65535" />
+    <button id="savePort">Guardar</button>
+  </details>
+  <script src="popup.js"></script>
+</body>
+</html>
