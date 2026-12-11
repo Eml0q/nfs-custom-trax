@@ -1,8 +1,9 @@
 // NFS Music Player - plugin ASI (cargado por Ultimate ASI Loader).
-// Fase 0: solo detecta el juego y lo escribe en NFSMusicPlayer.log.
+// Fase 1: detecta el juego y registra en NFSMusicPlayer.log los cambios de estado (menús/carrera) de UG2.
 #include <windows.h>
 #include "log.h"
 #include "games/detect.h"
+#include "games/ug2.h"
 
 namespace {
 constexpr const char* kModVersion = "0.1.0";
@@ -20,7 +21,17 @@ DWORD WINAPI mainThread(LPVOID) {
   }
   nmp::log::write(game.name + " detectado (id=" + game.id + ")");
 
-  // Próximas fases: detección de estado (fase 1), conexión al companion (fase 2), aviso de canción (fase 3).
+  if (game.game == nmp::Game::Underground2) {
+    if (!nmp::ug2::isSupportedVersion()) {
+      nmp::log::write("Version de speed2.exe no soportada (se necesita v1.2): el mod queda desactivado.");
+      return 0;
+    }
+    nmp::log::write("Version v1.2 confirmada. Vigilando el estado del juego...");
+    nmp::ug2::runStateMonitor();  // no retorna
+  } else {
+    nmp::log::write("Este juego aun no esta soportado (se hara en la fase 7).");
+  }
+  // Próximas fases: conexión al companion (fase 2), aviso de canción (fase 3).
   return 0;
 }
 }  // namespace

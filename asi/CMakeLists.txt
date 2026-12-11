@@ -13,6 +13,7 @@ add_library(NFSMusicPlayer SHARED
   src/dllmain.cpp
   src/log.cpp
   src/games/detect.cpp
+  src/games/ug2.cpp
 )
 target_include_directories(NFSMusicPlayer PRIVATE src)
 target_compile_definitions(NFSMusicPlayer PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE)

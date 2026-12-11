@@ -24,3 +24,7 @@ cmake --build build --config Release
 ```
 Copia `build/Release/NFSMusicPlayer.asi` a la carpeta `scripts/` del juego (con Ultimate ASI Loader instalado).
 El CI de GitHub también genera el `.asi` en cada push.
+
+## Créditos
+- Direcciones de memoria de NFS Underground 2 v1.2 tomadas de
+  [ECM - External Custom Music](https://github.com/VelocityCL/ecm) (MIT, © 2022 BttrDrgn).

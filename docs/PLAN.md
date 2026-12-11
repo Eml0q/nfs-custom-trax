@@ -135,6 +135,15 @@ canción actual, eventos) con una implementación por servicio, y SMTC como resp
 5. Pausa del juego → pausa la música (configurable).
 6. El volumen de música del juego se aplica al volumen de la app de música (sesión de audio de Windows por proceso), así el control de volumen del juego "manda".
 
+### Direcciones conocidas de UG2 v1.2 (de ECM, MIT)
+| Dirección | Qué es | Uso |
+|---|---|---|
+| `0x008654A4` | Estado de TheGameFlowManager (3 = menús, 6 = carrera, 4/5 = cargando) | Fase 1 |
+| `0x0083AA30` / `0x0083AA34` | Volumen de música FE / IG (float) | Fase 3 (silenciar EA Trax) y fase 5 (sincronizar volumen) |
+| `0x004AC950` | SummonChyron (aviso de canción del juego) | Fase 3: anularlo para que no anuncie canciones del EA Trax |
+| `0x004AC880` | Rellena el aviso (`Chyron_FE.fng` / `Chyron_IG.fng`) con título, artista y álbum | Fase 3: mostrar la canción del servicio |
+| `0x005811E4` | `call bGetTicker` del bucle principal | Firma de versión y gancho del bucle |
+
 ## 6. Riesgos
 - **Direcciones de memoria**: dependen de la versión del ejecutable (UG2 v1.2 es la habitual). El ASI comprobará la versión y se desactivará si no la reconoce.
 - **Latencia**: Spotify Connect tarda ~0,5–2 s en cambiar de playlist; se disimula con fade.
