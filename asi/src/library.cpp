@@ -14,12 +14,6 @@
 
 namespace nmp::library {
 namespace {
-struct Entry {
-  Category category;
-  std::wstring artist;
-  std::wstring title;
-};
-
 std::mutex g_mutex;
 std::map<std::wstring, Entry> g_entries;
 
@@ -100,13 +94,32 @@ Category get(const TrackInfo& track) {
   return it == g_entries.end() ? Category::Both : it->second.category;
 }
 
-void set(const TrackInfo& track, Category c) {
+void set(const std::wstring& artist, const std::wstring& title, Category c) {
+  if (title.empty()) return;
+  std::lock_guard lock(g_mutex);
+  g_entries[keyOf(artist, title)] = {c, artist, title};
+  saveLocked();
+  log::write(std::string("Clasificada como ") + fileName(c) + ": " + text::toUtf8(artist) + " - " +
+             text::toUtf8(title));
+}
+
+void set(const TrackInfo& track, Category c) { set(track.artist, track.title, c); }
+
+void remember(const TrackInfo& track) {
   if (track.empty()) return;
   std::lock_guard lock(g_mutex);
-  g_entries[keyOf(track.artist, track.title)] = {c, track.artist, track.title};
+  auto key = keyOf(track.artist, track.title);
+  if (g_entries.count(key)) return;
+  g_entries[key] = {Category::Both, track.artist, track.title};
   saveLocked();
-  log::write(std::string("Clasificada como ") + fileName(c) + ": " + text::toUtf8(track.artist) + " - " +
-             text::toUtf8(track.title));
+}
+
+std::vector<Entry> snapshot() {
+  std::lock_guard lock(g_mutex);
+  std::vector<Entry> out;
+  out.reserve(g_entries.size());
+  for (const auto& [key, e] : g_entries) out.push_back(e);  // el mapa ya está ordenado por artista+título
+  return out;
 }
 
 bool allowed(Category c, Mode mode) {

@@ -7,12 +7,26 @@ Mod para **Need for Speed Underground 1, Underground 2, Most Wanted y Carbon** q
 - El juego cambia de playlist solo al entrar o salir de una carrera.
 - La canción que suena se muestra en pantalla como si fuera del juego.
 
-> Estado: **planificación / fase 0**. Primer juego: NFS Underground 2.
+> Estado: **en desarrollo**. Funciona en NFS Underground 2 v1.2 (Windows 10/11).
+
+## Uso
+1. Instala [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader) y copia `NFSMusicPlayer.asi` a `scripts/`.
+2. Pon música en cualquier app (Spotify, Tidal, YouTube Music, tu reproductor…) y abre el juego.
+   No hace falta iniciar sesión: el mod usa los controles multimedia de Windows.
+3. Teclas (configurables en `scripts/NFSMusicPlayer.ini`):
+
+| Tecla | Acción |
+|---|---|
+| F5 / F6 / F7 / F8 | La canción actual suena en menús / carreras / ambos / nunca |
+| F9 | Siguiente canción |
+| F10 | Menú **Custom Trax** (lista de canciones escuchadas y su clasificación) |
+
+Al entrar a una carrera o volver al menú, el mod salta las canciones que no tocan.
+La clasificación se guarda en `scripts/NFSMusicPlayer_canciones.txt`.
 
 ## Cómo funciona
-Dos piezas que hablan por un named pipe local:
-- `asi/` — plugin C++ que se carga dentro del juego (Ultimate ASI Loader): detecta el estado y muestra la canción.
-- `companion/` — app de escritorio que controla Spotify / YouTube Music / Tidal.
+- `asi/` — plugin C++ que se carga dentro del juego: detecta el estado, lee y controla la música con los controles multimedia de Windows y la muestra con el aviso del juego.
+- `companion/` — reservado para una futura app opcional (modo avanzado con APIs).
 
 Más detalle en [docs/PLAN.md](docs/PLAN.md), [docs/PROTOCOL.md](docs/PROTOCOL.md) e [docs/IDEAS.md](docs/IDEAS.md).
 
@@ -26,5 +40,6 @@ Copia `build/Release/NFSMusicPlayer.asi` a la carpeta `scripts/` del juego (con 
 El CI de GitHub también genera el `.asi` en cada push.
 
 ## Créditos
+- [Dear ImGui](https://github.com/ocornut/imgui) (MIT) y [MinHook](https://github.com/TsudaKageyu/minhook) (BSD-2) para el menú Custom Trax.
 - Direcciones de memoria de NFS Underground 2 v1.2 tomadas de
   [ECM - External Custom Music](https://github.com/VelocityCL/ecm) (MIT, © 2022 BttrDrgn).

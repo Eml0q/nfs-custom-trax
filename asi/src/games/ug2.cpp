@@ -12,6 +12,7 @@
 #include "library.h"
 #include "log.h"
 #include "media/smtc.h"
+#include "overlay/overlay.h"
 #include "memory.h"
 #include "text.h"
 
@@ -71,6 +72,10 @@ void handleKeys(const TrackInfo& track) {
     g_keyDown[i] = down;
     if (!pressed) continue;
 
+    if (i == config::kMenu) {
+      if (cfg.overlay) overlay::toggle();
+      continue;
+    }
     if (i == config::kNext) {
       log::write("Tecla: siguiente cancion");
       smtc::next();

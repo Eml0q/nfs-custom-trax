@@ -1,4 +1,6 @@
 #pragma once
+#include <string>
+#include <vector>
 #include "media/track.h"
 
 // Clasificación de canciones (como el EA Trax): dónde puede sonar cada una.
@@ -14,4 +16,15 @@ void load();
 Category get(const TrackInfo& track);
 void set(const TrackInfo& track, Category c);  // guarda el archivo
 bool allowed(Category c, Mode mode);
+
+struct Entry {
+  Category category;
+  std::wstring artist;
+  std::wstring title;
+};
+// Apunta una canción escuchada (como "ambos") si aún no estaba, para que salga en Custom Trax.
+void remember(const TrackInfo& track);
+// Copia de todas las canciones conocidas, ordenadas por artista y título.
+std::vector<Entry> snapshot();
+void set(const std::wstring& artist, const std::wstring& title, Category c);
 }  // namespace nmp::library

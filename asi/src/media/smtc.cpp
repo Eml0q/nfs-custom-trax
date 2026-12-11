@@ -7,6 +7,7 @@
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Media.Control.h>
 
+#include "library.h"
 #include "log.h"
 #include "text.h"
 
@@ -42,8 +43,10 @@ void poll(const GlobalSystemMediaTransportControlsSessionManager& manager) {
     }
   }
 
+  bool changed = !info.sameSong(g_track) && !info.empty();
+  if (changed) library::remember(info);
   std::lock_guard lock(g_mutex);
-  if (!info.sameSong(g_track) && !info.empty()) {
+  if (changed) {
     ++g_seq;
     log::write("Cancion: " + text::toUtf8(info.artist) + " - " + text::toUtf8(info.title) + " [" +
                text::toUtf8(info.album) + "] desde " + text::toUtf8(info.appId));

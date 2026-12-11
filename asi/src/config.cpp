@@ -8,7 +8,7 @@ namespace {
 HMODULE g_module = nullptr;
 Settings g_settings;
 
-const wchar_t* kKeyNames[kActionCount] = {L"Menus", L"Carreras", L"Ambos", L"Nunca", L"Siguiente"};
+const wchar_t* kKeyNames[kActionCount] = {L"Menus", L"Carreras", L"Ambos", L"Nunca", L"Siguiente", L"MenuCustomTrax"};
 
 const char* kDefaultIni =
     "; NFS Music Player - configuracion\r\n"
@@ -19,11 +19,15 @@ const char* kDefaultIni =
     "Ambos=F7      ; suena en ambos (por defecto para canciones sin clasificar)\r\n"
     "Nunca=F8      ; no suena nunca dentro del juego\r\n"
     "Siguiente=F9  ; saltar a la siguiente cancion\r\n"
+    "MenuCustomTrax=F10 ; abrir/cerrar el menu Custom Trax\r\n"
     "\r\n"
     "[Reproduccion]\r\n"
     "SaltoAutomatico=1     ; saltar las canciones que no tocan en menus/carreras\r\n"
     "SilenciarAlSaltar=1   ; silenciar la app de musica mientras salta\r\n"
-    "MaxSaltosSeguidos=30\r\n";
+    "MaxSaltosSeguidos=30\r\n"
+    "\r\n"
+    "[Menu]\r\n"
+    "CustomTrax=1          ; 0 desactiva el menu (por si choca con otro mod grafico)\r\n";
 
 int parseKey(std::wstring s) {
   // Quitar comentarios y espacios.
@@ -71,13 +75,14 @@ void load() {
   g_settings.autoSkip = readInt(L"SaltoAutomatico", 1) != 0;
   g_settings.muteWhileSkipping = readInt(L"SilenciarAlSaltar", 1) != 0;
   g_settings.maxSkips = readInt(L"MaxSaltosSeguidos", 30);
+  g_settings.overlay = GetPrivateProfileIntW(L"Menu", L"CustomTrax", 1, ini.c_str()) != 0;
   log::write("Configuracion cargada (salto automatico " + std::string(g_settings.autoSkip ? "activado" : "desactivado") + ").");
 }
 
 const Settings& get() { return g_settings; }
 
 const char* actionName(Action a) {
-  static const char* names[] = {"Menus", "Carreras", "Ambos", "Nunca", "Siguiente"};
+  static const char* names[] = {"Menus", "Carreras", "Ambos", "Nunca", "Siguiente", "MenuCustomTrax"};
   return names[a];
 }
 }  // namespace nmp::config

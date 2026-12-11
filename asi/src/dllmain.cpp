@@ -10,9 +10,10 @@
 #include "library.h"
 #include "log.h"
 #include "media/smtc.h"
+#include "overlay/overlay.h"
 
 namespace {
-constexpr const char* kModVersion = "0.3.0";
+constexpr const char* kModVersion = "0.4.0";
 bool g_hooksInstalled = false;
 
 bool exeIs(const wchar_t* name) {
@@ -47,6 +48,7 @@ DWORD WINAPI mainThread(LPVOID) {
   nmp::library::load();
   nmp::smtc::start();
   nmp::director::start(&nmp::ug2::currentMode);
+  if (nmp::config::get().overlay) nmp::overlay::install();
   nmp::ug2::runStateMonitor();  // no retorna
   return 0;
 }
