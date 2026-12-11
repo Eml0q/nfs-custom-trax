@@ -5,6 +5,7 @@
 
 #include <windows.h>
 #include <cstdint>
+#include <iterator>
 #include <string>
 
 #include "config.h"
@@ -31,8 +32,15 @@ constexpr std::uintptr_t kPushPackage = 0x00555F50;         // void(int, const c
 constexpr std::uintptr_t kFindPackage = 0x0051BD10;         // void*(const char* package)
 constexpr std::uintptr_t kChyronSetText = 0x004AC880;       // __thiscall (chyron, title, artist, album)
 
-// Pantallas de pausa (nombres de nfsu2-re).
-const char* const kPauseScreens[] = {"UI_Pause.fng", "UI_PauseOptions.fng", "UI_PauseOptionsMain.fng"};
+// Pantallas del juego (nombres sacados de speed2.exe y de nfsu2-re).
+// Pausan la música: menú de pausa, mapa y vídeos.
+const char* const kPauseScreens[] = {"UI_Pause.fng", "UI_PauseOptions.fng", "UI_PauseOptionsMain.fng",
+                                     "UI_InGame_WorldMap.fng", "IG_PlayMovie.fng"};
+// Interrupciones: bajan el volumen (o pausan, según el .ini). Diálogos al aceptar carreras o entrar a
+// tiendas en el mundo libre, y mensajes.
+const char* const kInterruptScreens[] = {"UI_EngageRaceDialog.fng", "UI_EngageEventDialog.fng",
+                                         "UI_EngageShopDialog.fng", "UI_EngageMessageDialog.fng",
+                                         "UI_SMS_Mailbox.fng"};
 
 FlowState currentState() {
   return static_cast<FlowState>(*reinterpret_cast<volatile int*>(kGameFlowState));
@@ -52,10 +60,10 @@ void showChyron(const std::string& title, const std::string& artist, const std::
     reinterpret_cast<SetTextFn>(kChyronSetText)(chyron, title.c_str(), artist.c_str(), album.c_str());
 }
 
-bool isPaused() {
+bool anyPushed(const char* const* screens, size_t count) {
   using IsPushedFn = bool(__cdecl*)(const char*);
-  for (const char* screen : kPauseScreens)
-    if (reinterpret_cast<IsPushedFn>(kIsPackagePushed)(screen)) return true;
+  for (size_t i = 0; i < count; ++i)
+    if (reinterpret_cast<IsPushedFn>(kIsPackagePushed)(screens[i])) return true;
   return false;
 }
 
@@ -64,26 +72,50 @@ bool isLoading(FlowState s) {
          s == FlowState::LoadingTrack || s == FlowState::UnloadingTrack || s == FlowState::UnloadingRegion;
 }
 
-// Pausa la música en la pausa del juego y durante las cargas; la reanuda solo si la pausó el mod.
-bool g_holding = false;   // el juego está en pausa o cargando
-bool g_wePaused = false;  // la música la pausó el mod
-void updatePause(FlowState state) {
-  bool hold = !scanner::isRunning() && (isLoading(state) || (state == FlowState::Racing && isPaused()));
-  if (hold == g_holding) return;
-  g_holding = hold;
-  TrackInfo track;
-  smtc::current(track);
-  if (hold) {
-    if (track.playing) {
-      smtc::pause();
-      g_wePaused = true;
-      log::write(isLoading(state) ? "Pausa: cargando." : "Pausa: juego en pausa.");
+// Qué debe hacer la música ahora mismo; lo aplica el director en su hilo.
+director::Hold g_lastHold = director::Hold::None;
+void updateHold(FlowState state) {
+  const auto& cfg = config::get();
+  director::Hold hold = director::Hold::None;
+  if (cfg.pauseWithGame && !scanner::isRunning()) {
+    if (isLoading(state)) {
+      hold = director::Hold::Pause;
+    } else if (state == FlowState::Racing || state == FlowState::InFrontend) {
+      if (anyPushed(kPauseScreens, std::size(kPauseScreens)))
+        hold = director::Hold::Pause;
+      else if (anyPushed(kInterruptScreens, std::size(kInterruptScreens)))
+        hold = cfg.duckInterruptions ? director::Hold::Duck : director::Hold::Pause;
     }
-  } else if (g_wePaused) {
-    smtc::play();
-    g_wePaused = false;
-    log::write("Reanudando musica.");
   }
+  if (hold != g_lastHold) g_lastHold = hold;
+  director::setHold(hold);
+}
+
+// EA Trax original: se silencia mientras haya una app de música; si no hay ninguna, vuelve a sonar.
+float g_savedVolFE = -1.0f, g_savedVolIG = -1.0f;
+std::uint8_t g_chyronOriginalByte = 0;
+bool g_eaTraxSilenced = false;
+
+void setEaTraxSilenced(bool silenced) {
+  auto& fe = *reinterpret_cast<volatile float*>(kMusicVolumeFE);
+  auto& ig = *reinterpret_cast<volatile float*>(kMusicVolumeIG);
+  if (silenced) {
+    // Guardar el volumen del jugador (también si lo cambia en Opciones mientras está silenciado).
+    if (fe != 0.0f) g_savedVolFE = fe;
+    if (ig != 0.0f) g_savedVolIG = ig;
+    fe = 0.0f;
+    ig = 0.0f;
+  }
+  if (silenced == g_eaTraxSilenced) return;
+  g_eaTraxSilenced = silenced;
+  if (!silenced) {
+    if (g_savedVolFE >= 0) fe = g_savedVolFE;
+    if (g_savedVolIG >= 0) ig = g_savedVolIG;
+  }
+  // Aviso de canción del EA Trax: anulado mientras usamos el nuestro.
+  const std::uint8_t ret = 0xC3;
+  mem::patch(kSummonChyron, silenced ? &ret : &g_chyronOriginalByte, 1);
+  log::write(silenced ? "EA Trax silenciado (hay una app de musica)." : "Sin app de musica: suena el EA Trax.");
 }
 
 std::uint32_t g_shownSeq = 0;
@@ -131,12 +163,12 @@ void handleKeys(const TrackInfo& track) {
 
 // Se ejecuta una vez por fotograma en el hilo del juego.
 void onGameTick() {
-  // Silenciar el EA Trax original: la música la pone la app de streaming.
-  *reinterpret_cast<volatile float*>(kMusicVolumeFE) = 0.0f;
-  *reinterpret_cast<volatile float*>(kMusicVolumeIG) = 0.0f;
+  // Mientras Windows no ha respondido se asume que hay app de música (evita un golpe de EA Trax al arrancar).
+  bool player = !smtc::ready() || smtc::hasPlayer() || !config::get().eaTraxFallback;
+  setEaTraxSilenced(player);
 
   FlowState state = currentState();
-  if (config::get().pauseWithGame) updatePause(state);
+  updateHold(state);
   bool enteredScreen = state != g_lastState && (state == FlowState::InFrontend || state == FlowState::Racing);
   g_lastState = state;
   if (state != FlowState::InFrontend && state != FlowState::Racing) return;
@@ -192,8 +224,8 @@ bool isSupportedVersion() {
 
 void installHooks() {
   // Anular el aviso de canción del EA Trax (el nuestro usa otra función).
-  const std::uint8_t ret = 0xC3;
-  mem::patch(kSummonChyron, &ret, 1);
+  g_chyronOriginalByte = *reinterpret_cast<std::uint8_t*>(kSummonChyron);
+  setEaTraxSilenced(true);
   // Ejecutar onGameTick() en cada vuelta del bucle principal.
   mem::redirectCall(kMainLoopTickerCall, reinterpret_cast<const void*>(&hookedGetTicker));
 }

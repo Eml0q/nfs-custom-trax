@@ -27,4 +27,6 @@ void remember(const TrackInfo& track);
 // Copia de todas las canciones conocidas, ordenadas por artista y título.
 std::vector<Entry> snapshot();
 void set(const std::wstring& artist, const std::wstring& title, Category c);
+// Cambia todas las canciones conocidas a la misma categoría.
+void setAll(Category c);
 }  // namespace nmp::library

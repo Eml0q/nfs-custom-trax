@@ -1,6 +1,7 @@
 #include "media/smtc.h"
 
 #include <windows.h>
+#include <atomic>
 #include <deque>
 #include <mutex>
 
@@ -19,6 +20,8 @@ namespace {
 std::mutex g_mutex;
 TrackInfo g_track;
 std::uint32_t g_seq = 0;
+std::atomic<bool> g_ready{false};
+std::atomic<bool> g_hasPlayer{false};
 
 enum Command : int { Next, Play, Pause };
 std::mutex g_cmdMutex;
@@ -57,6 +60,8 @@ void poll(const GlobalSystemMediaTransportControlsSessionManager& manager) {
 
   bool changed = !info.sameSong(g_track) && !info.empty();
   if (changed) library::remember(info);
+  g_hasPlayer = static_cast<bool>(session);
+  g_ready = true;
   std::lock_guard lock(g_mutex);
   if (changed) {
     ++g_seq;
@@ -97,6 +102,9 @@ std::uint32_t current(TrackInfo& out) {
   out = g_track;
   return g_seq;
 }
+
+bool ready() { return g_ready; }
+bool hasPlayer() { return g_hasPlayer; }
 
 void next() { push(Next); }
 void play() { push(Play); }

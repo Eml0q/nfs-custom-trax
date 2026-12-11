@@ -29,6 +29,7 @@ HWND g_hwnd = nullptr;
 WNDPROC g_origWndProc = nullptr;
 char g_filter[128] = {};
 bool g_confirmScan = false;
+bool g_changeAll = false;
 
 // Colores al estilo de la interfaz de UG2.
 const ImVec4 kGreen(0.71f, 0.94f, 0.35f, 1.0f);
@@ -36,7 +37,7 @@ const ImVec4 kGreenDim(0.71f, 0.94f, 0.35f, 0.35f);
 const ImVec4 kPanel(0.02f, 0.03f, 0.02f, 0.88f);
 
 LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
-  if (g_ready && (g_open || g_confirmScan || scanner::isRunning() || scanner::progress().finished)) {
+  if (g_ready && (g_open || g_confirmScan || g_changeAll || scanner::isRunning() || scanner::progress().finished)) {
     ImGui_ImplWin32_WndProcHandler(hwnd, msg, wp, lp);
     // Mientras el menú está abierto, el ratón y el texto son para el menú.
     switch (msg) {
@@ -179,8 +180,9 @@ void drawWindow() {
   ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
   ImGui::InputTextWithHint("##filtro", "Buscar artista o cancion", g_filter, sizeof(g_filter));
   ImGui::TextDisabled("Aparecen las canciones que ya han sonado. Sin clasificar = Ambos.");
-  ImGui::SameLine();
   if (ImGui::SmallButton("Agregar canciones") && !scanner::isRunning()) g_confirmScan = true;
+  ImGui::SameLine();
+  if (ImGui::SmallButton("Cambiar todas las canciones a...") && !entries.empty()) g_changeAll = true;
 
   if (ImGui::BeginTable("trax", 3,
                         ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_BordersInnerH |
@@ -232,6 +234,28 @@ void centeredText(const char* text) {
 
 bool wideButton(const char* label, float frac) {
   return ImGui::Button(label, ImVec2(ImGui::GetContentRegionAvail().x * frac, 0));
+}
+
+void drawChangeAllDialog() {
+  if (!g_changeAll) return;
+  if (beginDialog("##cambiar_todas", 0.45f)) {
+    // X para cancelar, arriba a la derecha.
+    float x = ImGui::GetWindowContentRegionMax().x - ImGui::CalcTextSize("X").x - ImGui::GetStyle().FramePadding.x * 2;
+    ImGui::SetCursorPosX(x);
+    if (ImGui::SmallButton("X")) g_changeAll = false;
+    centeredText("Cambiar todas las canciones a...");
+    ImGui::Dummy(ImVec2(0, 8));
+    static const library::Category cats[] = {library::Category::Races, library::Category::Menus,
+                                             library::Category::Both, library::Category::Never};
+    static const char* labels[] = {"Carrera", "Menu", "Ambas", "Ninguno"};
+    for (int i = 0; i < 4; ++i) {
+      if (wideButton(labels[i], 1.0f)) {
+        library::setAll(cats[i]);
+        g_changeAll = false;
+      }
+    }
+  }
+  ImGui::End();
 }
 
 void drawScanDialogs() {
@@ -291,7 +315,7 @@ bool isOpen() { return g_open; }
 void render(IDirect3DDevice9* device) {
   if (!g_ready) init(device);
   scanner::Progress p = scanner::progress();
-  bool dialogs = g_confirmScan || p.running || p.finished;
+  bool dialogs = g_confirmScan || g_changeAll || p.running || p.finished;
   if (!g_open && !dialogs) return;
   ImGui::GetIO().MouseDrawCursor = true;
   ImGui_ImplDX9_NewFrame();
@@ -299,6 +323,7 @@ void render(IDirect3DDevice9* device) {
   ImGui::NewFrame();
   if (g_open) drawWindow();
   drawScanDialogs();
+  drawChangeAllDialog();
   ImGui::EndFrame();
   ImGui::Render();
   ImGui_ImplDX9_RenderDrawData(ImGui::GetDrawData());

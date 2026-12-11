@@ -25,7 +25,10 @@ const char* kDefaultIni =
     "SaltoAutomatico=1     ; saltar las canciones que no tocan en menus/carreras\r\n"
     "SilenciarAlSaltar=1   ; silenciar la app de musica mientras salta\r\n"
     "MaxSaltosSeguidos=30\r\n"
-    "PausarConElJuego=1    ; pausar la musica en la pausa del juego y en las pantallas de carga\r\n"
+    "PausarConElJuego=1    ; pausar la musica en la pausa del juego, cargas y videos\r\n"
+    "Interrupciones=bajar  ; dialogos de carrera, tiendas y mensajes: bajar (volumen) o pausar\r\n"
+    "VolumenInterrupciones=25 ; volumen en % durante las interrupciones\r\n"
+    "EATraxSinReproductor=1   ; si no hay ninguna app de musica abierta, suena el EA Trax original\r\n"
     "\r\n"
     "[Menu]\r\n"
     "CustomTrax=1          ; 0 desactiva el menu (por si choca con otro mod grafico)\r\n";
@@ -77,6 +80,13 @@ void load() {
   g_settings.muteWhileSkipping = readInt(L"SilenciarAlSaltar", 1) != 0;
   g_settings.maxSkips = readInt(L"MaxSaltosSeguidos", 30);
   g_settings.pauseWithGame = readInt(L"PausarConElJuego", 1) != 0;
+  {
+    wchar_t buf[32]{};
+    GetPrivateProfileStringW(L"Reproduccion", L"Interrupciones", L"bajar", buf, 32, ini.c_str());
+    g_settings.duckInterruptions = _wcsnicmp(buf, L"pausar", 6) != 0;
+  }
+  g_settings.duckLevel = readInt(L"VolumenInterrupciones", 25) / 100.0f;
+  g_settings.eaTraxFallback = readInt(L"EATraxSinReproductor", 1) != 0;
   g_settings.overlay = GetPrivateProfileIntW(L"Menu", L"CustomTrax", 1, ini.c_str()) != 0;
   log::write("Configuracion cargada (salto automatico " + std::string(g_settings.autoSkip ? "activado" : "desactivado") + ").");
 }

@@ -105,6 +105,14 @@ void set(const std::wstring& artist, const std::wstring& title, Category c) {
 
 void set(const TrackInfo& track, Category c) { set(track.artist, track.title, c); }
 
+void setAll(Category c) {
+  std::lock_guard lock(g_mutex);
+  for (auto& [key, e] : g_entries) e.category = c;
+  saveLocked();
+  log::write(std::string("Todas las canciones (") + std::to_string(g_entries.size()) + ") clasificadas como " +
+             fileName(c));
+}
+
 void remember(const TrackInfo& track) {
   if (track.empty()) return;
   std::lock_guard lock(g_mutex);

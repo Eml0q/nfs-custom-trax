@@ -11,7 +11,10 @@ struct Settings {
   bool muteWhileSkipping = true;
   int maxSkips = 30;
   bool overlay = true;
-  bool pauseWithGame = true;  // pausar la música en la pausa del juego y en las cargas      // menú Custom Trax        // tope de saltos seguidos (por si la playlist no tiene canciones válidas)
+  bool pauseWithGame = true;  // pausar la música en la pausa del juego y en las cargas
+  bool duckInterruptions = true;  // diálogos y mensajes: true = bajar volumen, false = pausar
+  float duckLevel = 0.25f;        // volumen durante diálogos (0..1)
+  bool eaTraxFallback = true;     // si no hay reproductor, suena el EA Trax original      // menú Custom Trax        // tope de saltos seguidos (por si la playlist no tiene canciones válidas)
 };
 
 // Llamar desde DllMain con el módulo del .asi.
