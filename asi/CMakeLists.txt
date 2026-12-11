@@ -28,6 +28,7 @@ add_library(NFSMusicPlayer SHARED
   src/media/audio.cpp
   src/games/detect.cpp
   src/games/ug2.cpp
+  src/games/ug2_menu.cpp
   src/overlay/overlay.cpp
   src/overlay/d3d9_hook.cpp
   # Dear ImGui (MIT)

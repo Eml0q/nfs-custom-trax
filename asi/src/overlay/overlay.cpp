@@ -312,6 +312,10 @@ void toggle() {
 
 bool isOpen() { return g_open; }
 
+void open() {
+  if (!g_open) toggle();
+}
+
 void render(IDirect3DDevice9* device) {
   if (!g_ready) init(device);
   scanner::Progress p = scanner::progress();

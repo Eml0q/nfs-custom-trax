@@ -2,6 +2,7 @@
 // Direcciones tomadas de ECM - External Custom Music (MIT, (c) 2022 BttrDrgn):
 // https://github.com/VelocityCL/ecm
 #include "games/ug2.h"
+#include "games/ug2_menu.h"
 
 #include <windows.h>
 #include <cstdint>
@@ -228,6 +229,8 @@ void installHooks() {
   setEaTraxSilenced(true);
   // Ejecutar onGameTick() en cada vuelta del bucle principal.
   mem::redirectCall(kMainLoopTickerCall, reinterpret_cast<const void*>(&hookedGetTicker));
+  // Opción CUSTOM TRAX en el menú de Opciones.
+  menu::install();
 }
 
 void runStateMonitor() {
