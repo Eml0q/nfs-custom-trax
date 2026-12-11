@@ -12,10 +12,13 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>") # sin de
 add_library(NFSMusicPlayer SHARED
   src/dllmain.cpp
   src/log.cpp
+  src/text.cpp
+  src/media/smtc.cpp
   src/games/detect.cpp
   src/games/ug2.cpp
 )
 target_include_directories(NFSMusicPlayer PRIVATE src)
 target_compile_definitions(NFSMusicPlayer PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE)
-target_link_libraries(NFSMusicPlayer PRIVATE version)
+target_link_libraries(NFSMusicPlayer PRIVATE version windowsapp)
+target_compile_options(NFSMusicPlayer PRIVATE /EHsc /permissive- /utf-8)
 set_target_properties(NFSMusicPlayer PROPERTIES SUFFIX ".asi")

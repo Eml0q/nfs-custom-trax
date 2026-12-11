@@ -1,6 +1,7 @@
 #pragma once
 #include <windows.h>
 #include <cstdint>
+#include <cstring>
 
 namespace nmp::mem {
 // true si [address, address+size) es memoria legible del proceso.
@@ -17,5 +18,20 @@ bool read(std::uintptr_t address, T& out) {
   if (!isReadable(address, sizeof(T))) return false;
   out = *reinterpret_cast<const T*>(address);
   return true;
+}
+
+// Escribe en código del juego (cambia la protección temporalmente).
+inline void patch(std::uintptr_t address, const void* data, std::size_t size) {
+  DWORD old = 0;
+  VirtualProtect(reinterpret_cast<void*>(address), size, PAGE_EXECUTE_READWRITE, &old);
+  std::memcpy(reinterpret_cast<void*>(address), data, size);
+  VirtualProtect(reinterpret_cast<void*>(address), size, old, &old);
+  FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void*>(address), size);
+}
+
+// Redirige una instrucción `call rel32` existente hacia `target`.
+inline void redirectCall(std::uintptr_t callAddress, const void* target) {
+  std::int32_t rel = static_cast<std::int32_t>(reinterpret_cast<std::uintptr_t>(target) - (callAddress + 5));
+  patch(callAddress + 1, &rel, sizeof(rel));
 }
 }  // namespace nmp::mem

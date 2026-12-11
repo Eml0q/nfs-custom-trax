@@ -1,12 +1,23 @@
 // NFS Music Player - plugin ASI (cargado por Ultimate ASI Loader).
-// Fase 1: detecta el juego y registra en NFSMusicPlayer.log los cambios de estado (menús/carrera) de UG2.
+// Lee la canción que suena en cualquier app (controles multimedia de Windows),
+// silencia el EA Trax y muestra la canción con el aviso original del juego.
 #include <windows.h>
-#include "log.h"
+#include <cwchar>
 #include "games/detect.h"
 #include "games/ug2.h"
+#include "log.h"
+#include "media/smtc.h"
 
 namespace {
-constexpr const char* kModVersion = "0.1.0";
+constexpr const char* kModVersion = "0.2.0";
+bool g_hooksInstalled = false;
+
+bool exeIs(const wchar_t* name) {
+  wchar_t path[MAX_PATH]{};
+  GetModuleFileNameW(nullptr, path, MAX_PATH);
+  const wchar_t* file = std::wcsrchr(path, L'\\');
+  return _wcsicmp(file ? file + 1 : path, name) == 0;
+}
 
 DWORD WINAPI mainThread(LPVOID) {
   nmp::log::init();
@@ -14,24 +25,23 @@ DWORD WINAPI mainThread(LPVOID) {
 
   nmp::GameInfo game = nmp::detectGame();
   nmp::log::write("Ejecutable: " + game.exeName + " | ProductName: \"" + game.productName + "\"");
-
   if (game.game == nmp::Game::Unknown) {
     nmp::log::write("Juego no reconocido: el mod queda desactivado.");
     return 0;
   }
   nmp::log::write(game.name + " detectado (id=" + game.id + ")");
 
-  if (game.game == nmp::Game::Underground2) {
-    if (!nmp::ug2::isSupportedVersion()) {
-      nmp::log::write("Version de speed2.exe no soportada (se necesita v1.2): el mod queda desactivado.");
-      return 0;
-    }
-    nmp::log::write("Version v1.2 confirmada. Vigilando el estado del juego...");
-    nmp::ug2::runStateMonitor();  // no retorna
-  } else {
-    nmp::log::write("Este juego aun no esta soportado (se hara en la fase 7).");
+  if (game.game != nmp::Game::Underground2) {
+    nmp::log::write("Este juego aun no esta soportado (se hara mas adelante).");
+    return 0;
   }
-  // Próximas fases: conexión al companion (fase 2), aviso de canción (fase 3).
+  if (!g_hooksInstalled) {
+    nmp::log::write("Version de speed2.exe no soportada (se necesita v1.2): el mod queda desactivado.");
+    return 0;
+  }
+  nmp::log::write("Version v1.2 confirmada. Ganchos instalados.");
+  nmp::smtc::start();
+  nmp::ug2::runStateMonitor();  // no retorna
   return 0;
 }
 }  // namespace
@@ -39,7 +49,11 @@ DWORD WINAPI mainThread(LPVOID) {
 BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
   if (reason == DLL_PROCESS_ATTACH) {
     DisableThreadLibraryCalls(module);
-    // No se hace trabajo pesado dentro de DllMain (loader lock): se delega a un hilo.
+    // Los ganchos se instalan aquí, antes de que el juego empiece a ejecutar su bucle.
+    if (exeIs(L"speed2.exe") && nmp::ug2::isSupportedVersion()) {
+      nmp::ug2::installHooks();
+      g_hooksInstalled = true;
+    }
     if (HANDLE thread = CreateThread(nullptr, 0, mainThread, nullptr, 0, nullptr)) CloseHandle(thread);
   }
   return TRUE;
