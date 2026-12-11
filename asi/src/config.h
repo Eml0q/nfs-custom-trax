@@ -10,7 +10,8 @@ struct Settings {
   bool autoSkip = true;     // saltar canciones que no tocan en el estado actual
   bool muteWhileSkipping = true;
   int maxSkips = 30;
-  bool overlay = true;      // menú Custom Trax        // tope de saltos seguidos (por si la playlist no tiene canciones válidas)
+  bool overlay = true;
+  bool pauseWithGame = true;  // pausar la música en la pausa del juego y en las cargas      // menú Custom Trax        // tope de saltos seguidos (por si la playlist no tiene canciones válidas)
 };
 
 // Llamar desde DllMain con el módulo del .asi.

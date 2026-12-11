@@ -23,6 +23,7 @@ add_library(NFSMusicPlayer SHARED
   src/config.cpp
   src/library.cpp
   src/director.cpp
+  src/scanner.cpp
   src/media/smtc.cpp
   src/media/audio.cpp
   src/games/detect.cpp

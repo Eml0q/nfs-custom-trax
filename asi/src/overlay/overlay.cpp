@@ -16,6 +16,7 @@
 #include "log.h"
 #include "media/smtc.h"
 #include "overlay/overlay_internal.h"
+#include "scanner.h"
 #include "text.h"
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);
@@ -27,6 +28,7 @@ bool g_ready = false;
 HWND g_hwnd = nullptr;
 WNDPROC g_origWndProc = nullptr;
 char g_filter[128] = {};
+bool g_confirmScan = false;
 
 // Colores al estilo de la interfaz de UG2.
 const ImVec4 kGreen(0.71f, 0.94f, 0.35f, 1.0f);
@@ -34,7 +36,7 @@ const ImVec4 kGreenDim(0.71f, 0.94f, 0.35f, 0.35f);
 const ImVec4 kPanel(0.02f, 0.03f, 0.02f, 0.88f);
 
 LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
-  if (g_open && g_ready) {
+  if (g_ready && (g_open || g_confirmScan || scanner::isRunning() || scanner::progress().finished)) {
     ImGui_ImplWin32_WndProcHandler(hwnd, msg, wp, lp);
     // Mientras el menú está abierto, el ratón y el texto son para el menú.
     switch (msg) {
@@ -177,6 +179,8 @@ void drawWindow() {
   ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
   ImGui::InputTextWithHint("##filtro", "Buscar artista o cancion", g_filter, sizeof(g_filter));
   ImGui::TextDisabled("Aparecen las canciones que ya han sonado. Sin clasificar = Ambos.");
+  ImGui::SameLine();
+  if (ImGui::SmallButton("Agregar canciones") && !scanner::isRunning()) g_confirmScan = true;
 
   if (ImGui::BeginTable("trax", 3,
                         ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_BordersInnerH |
@@ -208,6 +212,73 @@ void drawWindow() {
 }
 }  // namespace
 
+// Ventana modal centrada al estilo de los avisos del juego.
+bool beginDialog(const char* id, float widthFrac) {
+  ImGuiIO& io = ImGui::GetIO();
+  ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_Always,
+                          ImVec2(0.5f, 0.5f));
+  ImGui::SetNextWindowSize(ImVec2(io.DisplaySize.x * widthFrac, 0), ImGuiCond_Always);
+  return ImGui::Begin(id, nullptr,
+                      ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
+                          ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_AlwaysAutoResize);
+}
+
+void centeredText(const char* text) {
+  float w = ImGui::GetContentRegionAvail().x;
+  ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + w);
+  ImGui::TextWrapped("%s", text);
+  ImGui::PopTextWrapPos();
+}
+
+bool wideButton(const char* label, float frac) {
+  return ImGui::Button(label, ImVec2(ImGui::GetContentRegionAvail().x * frac, 0));
+}
+
+void drawScanDialogs() {
+  if (g_confirmScan) {
+    if (beginDialog("##confirmar", 0.5f)) {
+      ImGui::Dummy(ImVec2(0, 8));
+      centeredText(
+          "Esta funcion comenzara a explorar su playlist para agregar las canciones a esta lista. "
+          "Para garantizar los mejores resultados, recomendamos desactivar el aleatorio (shuffle) y "
+          "activar la repeticion (loop) antes de comenzar el proceso.\n\n"
+          "Tambien es recomendable tener cuenta Premium de Spotify o un bloqueador de anuncios en "
+          "YouTube para evitar errores o pausas.");
+      ImGui::Dummy(ImVec2(0, 8));
+      if (wideButton("Comenzar", 0.49f)) {
+        scanner::start();
+        g_confirmScan = false;
+      }
+      ImGui::SameLine();
+      if (wideButton("Cancelar", 1.0f)) g_confirmScan = false;
+    }
+    ImGui::End();
+  }
+
+  scanner::Progress p = scanner::progress();
+  if (p.running) {
+    if (beginDialog("##explorando", 0.4f)) {
+      ImGui::Dummy(ImVec2(0, 8));
+      static const char* dots[] = {"", ".", "..", "..."};
+      char buf[160];
+      snprintf(buf, sizeof(buf), "Explorando playlist%s\n\n%d canciones recorridas, %d nuevas",
+               dots[(GetTickCount() / 400) % 4], p.seen, p.added);
+      centeredText(buf);
+      ImGui::Dummy(ImVec2(0, 8));
+      if (wideButton("Cancelar", 1.0f)) scanner::cancel();
+    }
+    ImGui::End();
+  } else if (p.finished) {
+    if (beginDialog("##resultado", 0.4f)) {
+      ImGui::Dummy(ImVec2(0, 8));
+      centeredText(p.message.c_str());
+      ImGui::Dummy(ImVec2(0, 8));
+      if (wideButton("OK", 1.0f)) scanner::dismiss();
+    }
+    ImGui::End();
+  }
+}
+
 bool install() { return installD3D9Hooks(); }
 
 void toggle() {
@@ -219,12 +290,15 @@ bool isOpen() { return g_open; }
 
 void render(IDirect3DDevice9* device) {
   if (!g_ready) init(device);
-  if (!g_open) return;
+  scanner::Progress p = scanner::progress();
+  bool dialogs = g_confirmScan || p.running || p.finished;
+  if (!g_open && !dialogs) return;
   ImGui::GetIO().MouseDrawCursor = true;
   ImGui_ImplDX9_NewFrame();
   ImGui_ImplWin32_NewFrame();
   ImGui::NewFrame();
-  drawWindow();
+  if (g_open) drawWindow();
+  drawScanDialogs();
   ImGui::EndFrame();
   ImGui::Render();
   ImGui_ImplDX9_RenderDrawData(ImGui::GetDrawData());

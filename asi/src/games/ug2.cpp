@@ -13,6 +13,7 @@
 #include "log.h"
 #include "media/smtc.h"
 #include "overlay/overlay.h"
+#include "scanner.h"
 #include "memory.h"
 #include "text.h"
 
@@ -30,6 +31,9 @@ constexpr std::uintptr_t kPushPackage = 0x00555F50;         // void(int, const c
 constexpr std::uintptr_t kFindPackage = 0x0051BD10;         // void*(const char* package)
 constexpr std::uintptr_t kChyronSetText = 0x004AC880;       // __thiscall (chyron, title, artist, album)
 
+// Pantallas de pausa (nombres de nfsu2-re).
+const char* const kPauseScreens[] = {"UI_Pause.fng", "UI_PauseOptions.fng", "UI_PauseOptionsMain.fng"};
+
 FlowState currentState() {
   return static_cast<FlowState>(*reinterpret_cast<volatile int*>(kGameFlowState));
 }
@@ -46,6 +50,40 @@ void showChyron(const std::string& title, const std::string& artist, const std::
     reinterpret_cast<PushFn>(kPushPackage)(14, package, 0, 0, 0);
   if (void* chyron = reinterpret_cast<FindFn>(kFindPackage)(package))
     reinterpret_cast<SetTextFn>(kChyronSetText)(chyron, title.c_str(), artist.c_str(), album.c_str());
+}
+
+bool isPaused() {
+  using IsPushedFn = bool(__cdecl*)(const char*);
+  for (const char* screen : kPauseScreens)
+    if (reinterpret_cast<IsPushedFn>(kIsPackagePushed)(screen)) return true;
+  return false;
+}
+
+bool isLoading(FlowState s) {
+  return s == FlowState::LoadingFrontend || s == FlowState::UnloadingFrontend || s == FlowState::LoadingRegion ||
+         s == FlowState::LoadingTrack || s == FlowState::UnloadingTrack || s == FlowState::UnloadingRegion;
+}
+
+// Pausa la música en la pausa del juego y durante las cargas; la reanuda solo si la pausó el mod.
+bool g_holding = false;   // el juego está en pausa o cargando
+bool g_wePaused = false;  // la música la pausó el mod
+void updatePause(FlowState state) {
+  bool hold = !scanner::isRunning() && (isLoading(state) || (state == FlowState::Racing && isPaused()));
+  if (hold == g_holding) return;
+  g_holding = hold;
+  TrackInfo track;
+  smtc::current(track);
+  if (hold) {
+    if (track.playing) {
+      smtc::pause();
+      g_wePaused = true;
+      log::write(isLoading(state) ? "Pausa: cargando." : "Pausa: juego en pausa.");
+    }
+  } else if (g_wePaused) {
+    smtc::play();
+    g_wePaused = false;
+    log::write("Reanudando musica.");
+  }
 }
 
 std::uint32_t g_shownSeq = 0;
@@ -98,6 +136,7 @@ void onGameTick() {
   *reinterpret_cast<volatile float*>(kMusicVolumeIG) = 0.0f;
 
   FlowState state = currentState();
+  if (config::get().pauseWithGame) updatePause(state);
   bool enteredScreen = state != g_lastState && (state == FlowState::InFrontend || state == FlowState::Racing);
   g_lastState = state;
   if (state != FlowState::InFrontend && state != FlowState::Racing) return;
@@ -108,7 +147,7 @@ void onGameTick() {
 
   if (track.empty() || (seq == g_shownSeq && !enteredScreen)) return;
   // No anunciar canciones que el director va a saltar.
-  if (director::isSkipping() || !library::allowed(library::get(track), currentMode())) return;
+  if (scanner::isRunning() || director::isSkipping() || !library::allowed(library::get(track), currentMode())) return;
   g_shownSeq = seq;
   showTrack(track, text::toGameText(track.album));
 }

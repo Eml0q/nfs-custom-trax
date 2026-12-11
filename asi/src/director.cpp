@@ -9,6 +9,7 @@
 #include "log.h"
 #include "media/audio.h"
 #include "media/smtc.h"
+#include "scanner.h"
 #include "text.h"
 
 namespace nmp::director {
@@ -34,6 +35,7 @@ DWORD WINAPI thread(LPVOID) {
 
   for (;;) {
     Sleep(150);
+    if (scanner::isRunning()) continue;
     library::Mode mode = g_modeFn();
     if (mode != lastMode) {
       gaveUp = false;

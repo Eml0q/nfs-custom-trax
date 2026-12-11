@@ -13,7 +13,7 @@
 #include "overlay/overlay.h"
 
 namespace {
-constexpr const char* kModVersion = "0.4.0";
+constexpr const char* kModVersion = "0.5.0";
 bool g_hooksInstalled = false;
 
 bool exeIs(const wchar_t* name) {

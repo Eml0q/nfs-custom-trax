@@ -1,7 +1,7 @@
 #include "media/smtc.h"
 
 #include <windows.h>
-#include <atomic>
+#include <deque>
 #include <mutex>
 
 #include <winrt/Windows.Foundation.h>
@@ -20,8 +20,14 @@ std::mutex g_mutex;
 TrackInfo g_track;
 std::uint32_t g_seq = 0;
 
-enum Command : int { None = 0, Next, Play, Pause };
-std::atomic<int> g_command{None};
+enum Command : int { Next, Play, Pause };
+std::mutex g_cmdMutex;
+std::deque<Command> g_commands;
+
+void push(Command c) {
+  std::lock_guard lock(g_cmdMutex);
+  g_commands.push_back(c);
+}
 
 void poll(const GlobalSystemMediaTransportControlsSessionManager& manager) {
   auto session = manager.GetCurrentSession();
@@ -35,11 +41,17 @@ void poll(const GlobalSystemMediaTransportControlsSessionManager& manager) {
     info.playing = session.GetPlaybackInfo().PlaybackStatus() ==
                    GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing;
 
-    switch (g_command.exchange(None)) {
-      case Next: session.TrySkipNextAsync().get(); break;
-      case Play: session.TryPlayAsync().get(); break;
-      case Pause: session.TryPauseAsync().get(); break;
-      default: break;
+    std::deque<Command> commands;
+    {
+      std::lock_guard lock(g_cmdMutex);
+      commands.swap(g_commands);
+    }
+    for (Command c : commands) {
+      switch (c) {
+        case Next: session.TrySkipNextAsync().get(); break;
+        case Play: session.TryPlayAsync().get(); break;
+        case Pause: session.TryPauseAsync().get(); break;
+      }
     }
   }
 
@@ -65,7 +77,7 @@ DWORD WINAPI thread(LPVOID) {
       } catch (const hresult_error& e) {
         log::write("SMTC error al leer la sesion: " + text::toUtf8(e.message().c_str()));
       }
-      Sleep(250);
+      Sleep(150);
     }
   } catch (const hresult_error& e) {
     log::write("No se pudo acceder a los controles multimedia de Windows: " + text::toUtf8(e.message().c_str()));
@@ -86,7 +98,7 @@ std::uint32_t current(TrackInfo& out) {
   return g_seq;
 }
 
-void next() { g_command = Next; }
-void play() { g_command = Play; }
-void pause() { g_command = Pause; }
+void next() { push(Next); }
+void play() { push(Play); }
+void pause() { push(Pause); }
 }  // namespace nmp::smtc

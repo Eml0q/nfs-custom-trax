@@ -25,6 +25,7 @@ const char* kDefaultIni =
     "SaltoAutomatico=1     ; saltar las canciones que no tocan en menus/carreras\r\n"
     "SilenciarAlSaltar=1   ; silenciar la app de musica mientras salta\r\n"
     "MaxSaltosSeguidos=30\r\n"
+    "PausarConElJuego=1    ; pausar la musica en la pausa del juego y en las pantallas de carga\r\n"
     "\r\n"
     "[Menu]\r\n"
     "CustomTrax=1          ; 0 desactiva el menu (por si choca con otro mod grafico)\r\n";
@@ -75,6 +76,7 @@ void load() {
   g_settings.autoSkip = readInt(L"SaltoAutomatico", 1) != 0;
   g_settings.muteWhileSkipping = readInt(L"SilenciarAlSaltar", 1) != 0;
   g_settings.maxSkips = readInt(L"MaxSaltosSeguidos", 30);
+  g_settings.pauseWithGame = readInt(L"PausarConElJuego", 1) != 0;
   g_settings.overlay = GetPrivateProfileIntW(L"Menu", L"CustomTrax", 1, ini.c_str()) != 0;
   log::write("Configuracion cargada (salto automatico " + std::string(g_settings.autoSkip ? "activado" : "desactivado") + ").");
 }
