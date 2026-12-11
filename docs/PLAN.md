@@ -27,7 +27,7 @@ Se comunican por un **named pipe** local con mensajes JSON (ver [PROTOCOL.md](PR
 - Se usan los **controles multimedia de Windows (SMTC)** como capa universal: saber qué suena, pausar, saltar. Funciona con cualquier app sin iniciar sesión, pero **no puede elegir playlist**, así que solo no basta.
 
 **Lenguajes:** el ASI en **C++** (estándar de la escena, todos los mods de referencia lo usan y el juego es de 32 bits).
-El companion puede ir en el lenguaje que mejor manejes (recomendación: C#/.NET; ver sección 7).
+El companion se escribe en **C# (.NET)** (decidido; ver sección 7).
 
 ---
 
@@ -148,8 +148,8 @@ canción actual, eventos) con una implementación por servicio, y SMTC como resp
 y usan Ultimate ASI Loader; librerías de hooks como SafetyHook/MinHook. La parte C++ será pequeña: hooks + pipe.
 (Rust también podría compilar un .asi, pero hay muchos menos ejemplos para estos juegos.)
 
-**Companion → el lenguaje que prefieras.** Recomendación: **C# (.NET)**: acceso directo a SMTC y al volumen por aplicación de Windows,
-buena librería de Spotify (SpotifyAPI-NET), named pipes nativos, app de bandeja sencilla. Alternativas válidas: TypeScript/Node o Python.
+**Companion → C# (.NET)** (decidido por Joel): acceso directo a SMTC y al volumen por aplicación de Windows,
+buena librería de Spotify (SpotifyAPI-NET), named pipes nativos, app de bandeja sencilla.
 
 ## 8. Hoja de ruta
 
