@@ -1,0 +1,7 @@
+build/
+out/
+.vs/
+*.user
+bin/
+obj/
+*.log
