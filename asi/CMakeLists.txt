@@ -13,8 +13,11 @@ include(FetchContent)
 FetchContent_Declare(imgui GIT_REPOSITORY https://github.com/ocornut/imgui GIT_TAG v1.91.9b GIT_SHALLOW TRUE)
 FetchContent_Declare(minhook GIT_REPOSITORY https://github.com/TsudaKageyu/minhook
                      GIT_TAG 6c159f4e551edaff1bc00b4dd267fa53bfabca74)
+FetchContent_Declare(json URL https://github.com/nlohmann/json/releases/download/v3.11.3/json.tar.xz
+                     URL_HASH SHA256=d6c65aca6b1ed68e7a182f4757257b107ae403032760ed6ef121c9d55e81757d)
 FetchContent_Populate(imgui)    # solo se descargan las fuentes; se compilan aquí abajo
 FetchContent_Populate(minhook)
+FetchContent_Populate(json)
 
 add_library(NFSMusicPlayer SHARED
   src/dllmain.cpp
@@ -26,6 +29,7 @@ add_library(NFSMusicPlayer SHARED
   src/scanner.cpp
   src/media/smtc.cpp
   src/media/audio.cpp
+  src/media/browser.cpp
   src/games/detect.cpp
   src/games/ug2.cpp
   src/games/ug2_menu.cpp
@@ -45,8 +49,8 @@ add_library(NFSMusicPlayer SHARED
   ${minhook_SOURCE_DIR}/src/hde/hde32.c
 )
 target_include_directories(NFSMusicPlayer PRIVATE src ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends
-                           ${minhook_SOURCE_DIR}/include)
+                           ${minhook_SOURCE_DIR}/include ${json_SOURCE_DIR}/single_include)
 target_compile_definitions(NFSMusicPlayer PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE)
-target_link_libraries(NFSMusicPlayer PRIVATE version windowsapp ole32 d3d9)
+target_link_libraries(NFSMusicPlayer PRIVATE version windowsapp ole32 d3d9 ws2_32 bcrypt)
 target_compile_options(NFSMusicPlayer PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/EHsc /permissive- /utf-8>)
 set_target_properties(NFSMusicPlayer PROPERTIES SUFFIX ".asi")

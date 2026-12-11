@@ -9,6 +9,7 @@
 #include <winrt/Windows.Media.Control.h>
 
 #include "library.h"
+#include "media/browser.h"
 #include "log.h"
 #include "text.h"
 
@@ -97,16 +98,19 @@ void start() {
   if (HANDLE h = CreateThread(nullptr, 0, thread, nullptr, 0, nullptr)) CloseHandle(h);
 }
 
+// Si la extensión del navegador está activa, manda ella (sabe elegir canciones concretas).
+// El bit alto distingue su contador del de SMTC, así un cambio de fuente cuenta como cambio de canción.
 std::uint32_t current(TrackInfo& out) {
+  if (browser::active()) return browser::current(out) | 0x80000000u;
   std::lock_guard lock(g_mutex);
   out = g_track;
   return g_seq;
 }
 
-bool ready() { return g_ready; }
-bool hasPlayer() { return g_hasPlayer; }
+bool ready() { return g_ready || browser::active(); }
+bool hasPlayer() { return g_hasPlayer || browser::active(); }
 
-void next() { push(Next); }
-void play() { push(Play); }
-void pause() { push(Pause); }
+void next() { browser::active() ? browser::next() : push(Next); }
+void play() { browser::active() ? browser::play() : push(Play); }
+void pause() { browser::active() ? browser::pause() : push(Pause); }
 }  // namespace nmp::smtc

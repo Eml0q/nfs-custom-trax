@@ -16,4 +16,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: NFSMusicPlayer-asi
-          path: build/Release/NFSMusicPlayer.asi
+          path: |
+            build/Release/NFSMusicPlayer.asi
+            extension/
