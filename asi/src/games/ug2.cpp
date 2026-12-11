@@ -7,6 +7,9 @@
 #include <cstdint>
 #include <string>
 
+#include "config.h"
+#include "director.h"
+#include "library.h"
 #include "log.h"
 #include "media/smtc.h"
 #include "memory.h"
@@ -46,6 +49,42 @@ void showChyron(const std::string& title, const std::string& artist, const std::
 
 std::uint32_t g_shownSeq = 0;
 FlowState g_lastState = FlowState::None;
+bool g_keyDown[config::kActionCount] = {};
+
+bool gameHasFocus() {
+  DWORD pid = 0;
+  GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+  return pid == GetCurrentProcessId();
+}
+
+void showTrack(const TrackInfo& track, const std::string& thirdLine) {
+  showChyron(text::toGameText(track.title), text::toGameText(track.artist), thirdLine);
+}
+
+// Teclas para clasificar la canción actual o saltarla.
+void handleKeys(const TrackInfo& track) {
+  const auto& cfg = config::get();
+  bool focus = gameHasFocus();
+  for (int i = 0; i < config::kActionCount; ++i) {
+    bool down = focus && (GetAsyncKeyState(cfg.keys[i]) & 0x8000) != 0;
+    bool pressed = down && !g_keyDown[i];
+    g_keyDown[i] = down;
+    if (!pressed) continue;
+
+    if (i == config::kNext) {
+      log::write("Tecla: siguiente cancion");
+      smtc::next();
+      continue;
+    }
+    if (track.empty()) continue;
+    library::Category cat = i == config::kMenus   ? library::Category::Menus
+                            : i == config::kRaces ? library::Category::Races
+                            : i == config::kBoth  ? library::Category::Both
+                                                  : library::Category::Never;
+    library::set(track, cat);
+    showTrack(track, std::string("EA Trax: ") + library::toString(cat));
+  }
+}
 
 // Se ejecuta una vez por fotograma en el hilo del juego.
 void onGameTick() {
@@ -60,9 +99,13 @@ void onGameTick() {
 
   TrackInfo track;
   std::uint32_t seq = smtc::current(track);
+  handleKeys(track);
+
   if (track.empty() || (seq == g_shownSeq && !enteredScreen)) return;
+  // No anunciar canciones que el director va a saltar.
+  if (director::isSkipping() || !library::allowed(library::get(track), currentMode())) return;
   g_shownSeq = seq;
-  showChyron(text::toGameText(track.title), text::toGameText(track.artist), text::toGameText(track.album));
+  showTrack(track, text::toGameText(track.album));
 }
 
 unsigned int __cdecl hookedGetTicker() {
@@ -86,6 +129,14 @@ const char* toString(FlowState state) {
     case FlowState::ExitDemoDisc: return "ExitDemoDisc";
   }
   return "Desconocido";
+}
+
+library::Mode currentMode() {
+  switch (currentState()) {
+    case FlowState::InFrontend: return library::Mode::Menus;
+    case FlowState::Racing: return library::Mode::Race;
+    default: return library::Mode::Other;
+  }
 }
 
 bool isSupportedVersion() {

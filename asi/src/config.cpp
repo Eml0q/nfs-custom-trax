@@ -1,0 +1,83 @@
+#include "config.h"
+#include <cstdio>
+#include <string>
+#include "log.h"
+
+namespace nmp::config {
+namespace {
+HMODULE g_module = nullptr;
+Settings g_settings;
+
+const wchar_t* kKeyNames[kActionCount] = {L"Menus", L"Carreras", L"Ambos", L"Nunca", L"Siguiente"};
+
+const char* kDefaultIni =
+    "; NFS Music Player - configuracion\r\n"
+    "; Teclas: nombre de tecla (F1-F12, A-Z, 0-9, NUMPAD0-NUMPAD9) o codigo virtual en hex (0x74).\r\n"
+    "[Teclas]\r\n"
+    "Menus=F5      ; la cancion actual solo suena en menus\r\n"
+    "Carreras=F6   ; solo suena en carreras\r\n"
+    "Ambos=F7      ; suena en ambos (por defecto para canciones sin clasificar)\r\n"
+    "Nunca=F8      ; no suena nunca dentro del juego\r\n"
+    "Siguiente=F9  ; saltar a la siguiente cancion\r\n"
+    "\r\n"
+    "[Reproduccion]\r\n"
+    "SaltoAutomatico=1     ; saltar las canciones que no tocan en menus/carreras\r\n"
+    "SilenciarAlSaltar=1   ; silenciar la app de musica mientras salta\r\n"
+    "MaxSaltosSeguidos=30\r\n";
+
+int parseKey(std::wstring s) {
+  // Quitar comentarios y espacios.
+  if (auto p = s.find(L';'); p != std::wstring::npos) s.erase(p);
+  while (!s.empty() && iswspace(s.back())) s.pop_back();
+  while (!s.empty() && iswspace(s.front())) s.erase(s.begin());
+  for (auto& c : s) c = towupper(c);
+  if (s.empty()) return 0;
+  if (s.size() > 2 && s[0] == L'0' && s[1] == L'X') return (int)wcstol(s.c_str(), nullptr, 16);
+  if (s[0] == L'F' && s.size() <= 3) {
+    int n = _wtoi(s.c_str() + 1);
+    if (n >= 1 && n <= 24) return VK_F1 + n - 1;
+  }
+  if (s.rfind(L"NUMPAD", 0) == 0 && s.size() == 7 && iswdigit(s[6])) return VK_NUMPAD0 + (s[6] - L'0');
+  if (s.size() == 1 && (iswalnum(s[0]))) return (int)s[0];
+  return 0;
+}
+}  // namespace
+
+void setModule(HMODULE module) { g_module = module; }
+
+std::filesystem::path modDir() {
+  wchar_t path[MAX_PATH]{};
+  GetModuleFileNameW(g_module, path, MAX_PATH);
+  return std::filesystem::path(path).parent_path();
+}
+
+void load() {
+  auto ini = modDir() / L"NFSMusicPlayer.ini";
+  if (!std::filesystem::exists(ini)) {
+    if (FILE* f = _wfopen(ini.c_str(), L"wb")) {
+      std::fputs(kDefaultIni, f);
+      std::fclose(f);
+      log::write("Creado NFSMusicPlayer.ini con la configuracion por defecto.");
+    }
+  }
+  for (int i = 0; i < kActionCount; ++i) {
+    wchar_t buf[64]{};
+    GetPrivateProfileStringW(L"Teclas", kKeyNames[i], L"", buf, 64, ini.c_str());
+    if (int vk = parseKey(buf)) g_settings.keys[i] = vk;
+  }
+  auto readInt = [&](const wchar_t* key, int def) {
+    return (int)GetPrivateProfileIntW(L"Reproduccion", key, def, ini.c_str());
+  };
+  g_settings.autoSkip = readInt(L"SaltoAutomatico", 1) != 0;
+  g_settings.muteWhileSkipping = readInt(L"SilenciarAlSaltar", 1) != 0;
+  g_settings.maxSkips = readInt(L"MaxSaltosSeguidos", 30);
+  log::write("Configuracion cargada (salto automatico " + std::string(g_settings.autoSkip ? "activado" : "desactivado") + ").");
+}
+
+const Settings& get() { return g_settings; }
+
+const char* actionName(Action a) {
+  static const char* names[] = {"Menus", "Carreras", "Ambos", "Nunca", "Siguiente"};
+  return names[a];
+}
+}  // namespace nmp::config

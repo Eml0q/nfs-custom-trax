@@ -14,11 +14,15 @@ add_library(NFSMusicPlayer SHARED
   src/log.cpp
   src/text.cpp
   src/media/smtc.cpp
+  src/media/audio.cpp
+  src/config.cpp
+  src/library.cpp
+  src/director.cpp
   src/games/detect.cpp
   src/games/ug2.cpp
 )
 target_include_directories(NFSMusicPlayer PRIVATE src)
 target_compile_definitions(NFSMusicPlayer PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE)
-target_link_libraries(NFSMusicPlayer PRIVATE version windowsapp)
+target_link_libraries(NFSMusicPlayer PRIVATE version windowsapp ole32)
 target_compile_options(NFSMusicPlayer PRIVATE /EHsc /permissive- /utf-8)
 set_target_properties(NFSMusicPlayer PROPERTIES SUFFIX ".asi")

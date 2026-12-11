@@ -3,13 +3,16 @@
 // silencia el EA Trax y muestra la canción con el aviso original del juego.
 #include <windows.h>
 #include <cwchar>
+#include "config.h"
+#include "director.h"
 #include "games/detect.h"
 #include "games/ug2.h"
+#include "library.h"
 #include "log.h"
 #include "media/smtc.h"
 
 namespace {
-constexpr const char* kModVersion = "0.2.0";
+constexpr const char* kModVersion = "0.3.0";
 bool g_hooksInstalled = false;
 
 bool exeIs(const wchar_t* name) {
@@ -40,7 +43,10 @@ DWORD WINAPI mainThread(LPVOID) {
     return 0;
   }
   nmp::log::write("Version v1.2 confirmada. Ganchos instalados.");
+  nmp::config::load();
+  nmp::library::load();
   nmp::smtc::start();
+  nmp::director::start(&nmp::ug2::currentMode);
   nmp::ug2::runStateMonitor();  // no retorna
   return 0;
 }
@@ -49,6 +55,7 @@ DWORD WINAPI mainThread(LPVOID) {
 BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
   if (reason == DLL_PROCESS_ATTACH) {
     DisableThreadLibraryCalls(module);
+    nmp::config::setModule(module);
     // Los ganchos se instalan aquí, antes de que el juego empiece a ejecutar su bucle.
     if (exeIs(L"speed2.exe") && nmp::ug2::isSupportedVersion()) {
       nmp::ug2::installHooks();

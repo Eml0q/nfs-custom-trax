@@ -1,4 +1,5 @@
 #pragma once
+#include "library.h"
 
 namespace nmp::ug2 {
 // Estados de TheGameFlowManager en NFS Underground 2 v1.2.
@@ -19,6 +20,9 @@ const char* toString(FlowState state);
 
 // Comprueba que el ejecutable es UG2 v1.2 (las direcciones solo valen para esa versión).
 bool isSupportedVersion();
+
+// Menús / carrera / otro, para el director.
+library::Mode currentMode();
 
 // Instala los ganchos en el juego. Llamar desde DllMain (antes de que arranque el juego).
 void installHooks();
