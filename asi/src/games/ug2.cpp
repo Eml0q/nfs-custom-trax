@@ -9,14 +9,14 @@
 #include <iterator>
 #include <string>
 
+#include <atomic>
+
 #include "config.h"
-#include "director.h"
 #include "library.h"
 #include "log.h"
-#include "media/smtc.h"
-#include "overlay/overlay.h"
-#include "scanner.h"
 #include "memory.h"
+#include "overlay/overlay.h"
+#include "player.h"
 #include "text.h"
 
 namespace nmp::ug2 {
@@ -42,6 +42,10 @@ const char* const kPauseScreens[] = {"UI_Pause.fng", "UI_PauseOptions.fng", "UI_
 const char* const kInterruptScreens[] = {"UI_EngageRaceDialog.fng", "UI_EngageEventDialog.fng",
                                          "UI_EngageShopDialog.fng", "UI_EngageMessageDialog.fng",
                                          "UI_SMS_Mailbox.fng"};
+// Tipo de carrera según el marcador (HUD) que hay en pantalla. Sin ninguno = mundo libre.
+const char* const kHudDrift = "HUD_Drift.fng";
+const char* const kHudDrag = "HUD_Drag.fng";
+const char* const kRaceHuds[] = {"HUD_SingleRace.fng", "HUD_Short_Track.fng"};
 
 FlowState currentState() {
   return static_cast<FlowState>(*reinterpret_cast<volatile int*>(kGameFlowState));
@@ -73,26 +77,66 @@ bool isLoading(FlowState s) {
          s == FlowState::LoadingTrack || s == FlowState::UnloadingTrack || s == FlowState::UnloadingRegion;
 }
 
-// Qué debe hacer la música ahora mismo; lo aplica el director en su hilo.
-director::Hold g_lastHold = director::Hold::None;
-void updateHold(FlowState state) {
-  const auto& cfg = config::get();
-  director::Hold hold = director::Hold::None;
-  if (cfg.pauseWithGame && !scanner::isRunning()) {
-    if (isLoading(state)) {
-      hold = director::Hold::Pause;
-    } else if (state == FlowState::Racing || state == FlowState::InFrontend) {
-      if (anyPushed(kPauseScreens, std::size(kPauseScreens)))
-        hold = director::Hold::Pause;
-      else if (anyPushed(kInterruptScreens, std::size(kInterruptScreens)))
-        hold = cfg.duckInterruptions ? director::Hold::Duck : director::Hold::Pause;
-    }
-  }
-  if (hold != g_lastHold) g_lastHold = hold;
-  director::setHold(hold);
+bool pushed(const char* screen) {
+  return reinterpret_cast<bool(__cdecl*)(const char*)>(kIsPackagePushed)(screen);
 }
 
-// EA Trax original: se silencia mientras haya una app de música; si no hay ninguna, vuelve a sonar.
+// Qué debe hacer la música ahora mismo; lo aplica la cola (player) en su hilo.
+void updateHold(FlowState state) {
+  const auto& cfg = config::get();
+  player::Hold hold = player::Hold::None;
+  if (cfg.pauseWithGame) {
+    if (isLoading(state)) {
+      hold = player::Hold::Pause;
+    } else if (state == FlowState::Racing || state == FlowState::InFrontend) {
+      if (anyPushed(kPauseScreens, std::size(kPauseScreens)))
+        hold = player::Hold::Pause;
+      else if (anyPushed(kInterruptScreens, std::size(kInterruptScreens)))
+        hold = cfg.duckInterruptions ? player::Hold::Duck : player::Hold::Pause;
+    }
+  }
+  player::setHold(hold);
+}
+
+// Dónde está el jugador. Se calcula en el hilo del juego (las listas de pantallas no se pueden leer desde
+// otro hilo) y lo lee la cola. Dentro de "Racing" el tipo se deduce del marcador en pantalla; un cambio
+// tiene que durar 1,5 s para contar (al empezar una carrera el marcador tarda un poco en salir).
+std::atomic<int> g_mode{(int)library::Mode::Other};
+library::Mode g_candidate = library::Mode::Other;
+DWORD g_candidateSince = 0;
+std::string g_lastHudLog;
+
+library::Mode detectMode(FlowState state) {
+  if (state == FlowState::InFrontend) return library::Mode::Menus;
+  if (state != FlowState::Racing) return library::Mode::Other;
+  bool drift = pushed(kHudDrift), drag = pushed(kHudDrag), race = anyPushed(kRaceHuds, std::size(kRaceHuds));
+  std::string hud = std::string(drift ? "Drift " : "") + (drag ? "Drag " : "") + (race ? "Carrera " : "");
+  if (hud != g_lastHudLog) {  // diagnóstico para comprobar la detección en el PC del jugador
+    g_lastHudLog = hud;
+    log::write("Marcador en pantalla: " + (hud.empty() ? std::string("ninguno (mundo libre)") : hud));
+  }
+  if (drift) return library::Mode::Drift;
+  if (drag) return library::Mode::Drag;
+  if (race) return library::Mode::Race;
+  return library::Mode::FreeRoam;
+}
+
+void updateMode(FlowState state) {
+  library::Mode m = detectMode(state);
+  DWORD now = GetTickCount();
+  if (m != g_candidate) {
+    g_candidate = m;
+    g_candidateSince = now;
+  }
+  bool immediate = m == library::Mode::Other || m == library::Mode::Menus ||
+                   (library::Mode)g_mode.load() == library::Mode::Other;
+  if ((int)m != g_mode && (immediate || now - g_candidateSince >= 1500)) {
+    g_mode = (int)m;
+    if (m != library::Mode::Other) log::write(std::string("Modo de musica: ") + library::modeName(m));
+  }
+}
+
+// EA Trax original: se silencia mientras la extensión lleva la música; si no, vuelve a sonar.
 float g_savedVolFE = -1.0f, g_savedVolIG = -1.0f;
 std::uint8_t g_chyronOriginalByte = 0;
 bool g_eaTraxSilenced = false;
@@ -116,12 +160,13 @@ void setEaTraxSilenced(bool silenced) {
   // Aviso de canción del EA Trax: anulado mientras usamos el nuestro.
   const std::uint8_t ret = 0xC3;
   mem::patch(kSummonChyron, silenced ? &ret : &g_chyronOriginalByte, 1);
-  log::write(silenced ? "EA Trax silenciado (hay una app de musica)." : "Sin app de musica: suena el EA Trax.");
+  log::write(silenced ? "EA Trax silenciado (la extension lleva la musica)." : "Sin extension: suena el EA Trax.");
 }
 
 std::uint32_t g_shownSeq = 0;
 FlowState g_lastState = FlowState::None;
 bool g_keyDown[config::kActionCount] = {};
+DWORD g_startTick = 0;
 
 bool gameHasFocus() {
   DWORD pid = 0;
@@ -129,12 +174,12 @@ bool gameHasFocus() {
   return pid == GetCurrentProcessId();
 }
 
-void showTrack(const TrackInfo& track, const std::string& thirdLine) {
-  showChyron(text::toGameText(track.title), text::toGameText(track.artist), thirdLine);
+void showSong(const library::Song& s, const std::string& thirdLine) {
+  showChyron(text::toGameText(s.title), text::toGameText(s.artist), thirdLine);
 }
 
-// Teclas para clasificar la canción actual o saltarla.
-void handleKeys(const TrackInfo& track) {
+// Teclas para clasificar la canción actual o pasar a otra.
+void handleKeys() {
   const auto& cfg = config::get();
   bool focus = gameHasFocus();
   for (int i = 0; i < config::kActionCount; ++i) {
@@ -148,41 +193,47 @@ void handleKeys(const TrackInfo& track) {
       continue;
     }
     if (i == config::kNext) {
-      log::write("Tecla: siguiente cancion");
-      smtc::next();
+      player::skip();
       continue;
     }
-    if (track.empty()) continue;
-    library::Category cat = i == config::kMenus   ? library::Category::Menus
-                            : i == config::kRaces ? library::Category::Races
-                            : i == config::kBoth  ? library::Category::Both
-                                                  : library::Category::Never;
-    library::set(track, cat);
-    showTrack(track, std::string("EA Trax: ") + library::toString(cat));
+    library::Song song;
+    bool has = false;
+    player::nowPlaying(song, has);
+    if (!has) continue;
+    using library::bit;
+    using library::Mode;
+    library::Contexts c = i == config::kMenus   ? bit(Mode::Menus)
+                          : i == config::kRaces ? library::Contexts(bit(Mode::Race) | bit(Mode::Drift) | bit(Mode::Drag) |
+                                                                    bit(Mode::FreeRoam))
+                          : i == config::kAll   ? library::kAll
+                                                : library::kNever;
+    library::setContexts(song.key, c);
+    showSong(song, "Custom Trax: " + library::contextsText(c));
+    // Si ya no toca aquí, la cola la cambia sola (ve el cambio de clasificación).
   }
 }
 
 // Se ejecuta una vez por fotograma en el hilo del juego.
 void onGameTick() {
-  // Mientras Windows no ha respondido se asume que hay app de música (evita un golpe de EA Trax al arrancar).
-  bool player = !smtc::ready() || smtc::hasPlayer() || !config::get().eaTraxFallback;
-  setEaTraxSilenced(player);
+  if (!g_startTick) g_startTick = GetTickCount();
+  // Los primeros segundos se asume que la extensión va a conectar (evita un golpe de EA Trax al arrancar).
+  bool starting = GetTickCount() - g_startTick < 4000;
+  setEaTraxSilenced(player::active() || starting || !config::get().eaTraxFallback);
 
   FlowState state = currentState();
   updateHold(state);
+  updateMode(state);
   bool enteredScreen = state != g_lastState && (state == FlowState::InFrontend || state == FlowState::Racing);
   g_lastState = state;
   if (state != FlowState::InFrontend && state != FlowState::Racing) return;
 
-  TrackInfo track;
-  std::uint32_t seq = smtc::current(track);
-  handleKeys(track);
-
-  if (track.empty() || (seq == g_shownSeq && !enteredScreen)) return;
-  // No anunciar canciones que el director va a saltar.
-  if (scanner::isRunning() || director::isSkipping() || !library::allowed(library::get(track), currentMode())) return;
+  handleKeys();
+  library::Song song;
+  bool has = false;
+  std::uint32_t seq = player::nowPlaying(song, has);
+  if (!has || (seq == g_shownSeq && !enteredScreen)) return;
   g_shownSeq = seq;
-  showTrack(track, text::toGameText(track.album));
+  showSong(song, text::toGameText(song.album));
 }
 
 unsigned int __cdecl hookedGetTicker() {
@@ -208,13 +259,7 @@ const char* toString(FlowState state) {
   return "Desconocido";
 }
 
-library::Mode currentMode() {
-  switch (currentState()) {
-    case FlowState::InFrontend: return library::Mode::Menus;
-    case FlowState::Racing: return library::Mode::Race;
-    default: return library::Mode::Other;
-  }
-}
+library::Mode currentMode() { return (library::Mode)g_mode.load(); }
 
 bool isSupportedVersion() {
   std::uint8_t opcode = 0;

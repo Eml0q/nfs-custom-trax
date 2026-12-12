@@ -11,12 +11,11 @@
 #include <imgui_impl_win32.h>
 
 #include "config.h"
-#include "director.h"
 #include "library.h"
 #include "log.h"
-#include "media/smtc.h"
+#include "media/browser.h"
 #include "overlay/overlay_internal.h"
-#include "scanner.h"
+#include "player.h"
 #include "text.h"
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);
@@ -28,7 +27,6 @@ bool g_ready = false;
 HWND g_hwnd = nullptr;
 WNDPROC g_origWndProc = nullptr;
 char g_filter[128] = {};
-bool g_confirmScan = false;
 bool g_changeAll = false;
 
 // Colores al estilo de la interfaz de UG2.
@@ -37,7 +35,7 @@ const ImVec4 kGreenDim(0.71f, 0.94f, 0.35f, 0.35f);
 const ImVec4 kPanel(0.02f, 0.03f, 0.02f, 0.88f);
 
 LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
-  if (g_ready && (g_open || g_confirmScan || g_changeAll || scanner::isRunning() || scanner::progress().finished)) {
+  if (g_ready && (g_open || g_changeAll)) {
     ImGui_ImplWin32_WndProcHandler(hwnd, msg, wp, lp);
     // Mientras el menú está abierto, el ratón y el texto son para el menú.
     switch (msg) {
@@ -110,30 +108,29 @@ void init(IDirect3DDevice9* device) {
   log::write("Custom Trax listo (" + std::to_string(rc.right - rc.left) + "x" + std::to_string(rc.bottom - rc.top) + ").");
 }
 
-bool categoryButtons(const char* id, library::Category current, library::Category& chosen) {
-  static const library::Category cats[] = {library::Category::Menus, library::Category::Races,
-                                           library::Category::Both, library::Category::Never};
-  static const char* labels[] = {"Menus", "Carreras", "Ambos", "Nunca"};
+// Botones Menus / Carreras / Drift / Drag / Libre: cada uno se enciende o apaga.
+bool contextButtons(const char* id, library::Contexts current, library::Contexts& chosen) {
+  static const char* labels[] = {"Menus", "Carreras", "Drift", "Drag", "Libre"};
   bool clicked = false;
   ImGui::PushID(id);
-  for (int i = 0; i < 4; ++i) {
-    if (i) ImGui::SameLine();
-    bool active = current == cats[i];
-    if (active) {
+  for (int i = 0; i < library::kModeCount; ++i) {
+    if (i) ImGui::SameLine(0, 3);
+    bool on = (current & (1u << i)) != 0;
+    if (on) {
       ImGui::PushStyleColor(ImGuiCol_Button, kGreen);
       ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0, 0, 0, 1));
     }
     if (ImGui::SmallButton(labels[i])) {
-      chosen = cats[i];
+      chosen = library::Contexts(current ^ (1u << i));
       clicked = true;
     }
-    if (active) ImGui::PopStyleColor(2);
+    if (on) ImGui::PopStyleColor(2);
   }
   ImGui::PopID();
   return clicked;
 }
 
-bool matches(const library::Entry& e, const std::string& filter) {
+bool matches(const library::Song& e, const std::string& filter) {
   if (filter.empty()) return true;
   std::wstring hay = e.artist + L" " + e.title;
   CharLowerBuffW(hay.data(), (DWORD)hay.size());
@@ -142,11 +139,18 @@ bool matches(const library::Entry& e, const std::string& filter) {
   return h.find(f) != std::string::npos;
 }
 
+const char* serviceName(const std::string& s) {
+  if (s == "spotify") return "Spotify";
+  if (s == "ytmusic") return "YT Music";
+  if (s == "tidal") return "TIDAL";
+  return s.c_str();
+}
+
 void drawWindow() {
   ImGuiIO& io = ImGui::GetIO();
   ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_Appearing,
                           ImVec2(0.5f, 0.5f));
-  ImGui::SetNextWindowSize(ImVec2(io.DisplaySize.x * 0.55f, io.DisplaySize.y * 0.7f), ImGuiCond_Appearing);
+  ImGui::SetNextWindowSize(ImVec2(io.DisplaySize.x * 0.62f, io.DisplaySize.y * 0.72f), ImGuiCond_Appearing);
   bool open = true;
   if (!ImGui::Begin("CUSTOM TRAX", &open, ImGuiWindowFlags_NoCollapse)) {
     ImGui::End();
@@ -154,37 +158,39 @@ void drawWindow() {
   }
 
   // Canción actual.
-  TrackInfo track;
-  smtc::current(track);
+  library::Song now;
+  bool has = false;
+  player::nowPlaying(now, has);
   ImGui::TextColored(kGreen, "SONANDO AHORA");
-  if (track.empty()) {
-    ImGui::TextDisabled("No hay musica sonando en ninguna app.");
+  if (!browser::connected()) {
+    ImGui::TextDisabled("La extension NFS Custom Trax no esta conectada: suena el EA Trax.");
+  } else if (!browser::tabOpen()) {
+    ImGui::TextDisabled("Abre una de tus playlists en el navegador (Spotify, YouTube Music o TIDAL).");
+  } else if (!has) {
+    std::string st = player::status();
+    ImGui::TextDisabled("%s", st.empty() ? "Nada por ahora." : st.c_str());
   } else {
-    ImGui::Text("%s", utf8(track.artist).c_str());
-    ImGui::TextDisabled("%s", utf8(track.title).c_str());
-    library::Category chosen;
-    if (categoryButtons("now", library::get(track), chosen)) library::set(track, chosen);
+    ImGui::Text("%s", utf8(now.artist).c_str());
+    ImGui::TextDisabled("%s", utf8(now.title).c_str());
+    library::Contexts chosen;
+    if (contextButtons("now", now.contexts, chosen)) library::setContexts(now.key, chosen);
     ImGui::SameLine();
-    if (ImGui::SmallButton("Siguiente >>")) smtc::next();
-    if (director::isSkipping()) {
-      ImGui::SameLine();
-      ImGui::TextDisabled("(saltando...)");
-    }
+    if (ImGui::SmallButton("Siguiente >>")) player::skip();
   }
   ImGui::Separator();
 
-  // Lista de canciones conocidas.
-  auto entries = library::snapshot();
-  ImGui::TextColored(kGreen, "CANCIONES (%d)", (int)entries.size());
+  // Canciones de las playlists de la extensión.
+  auto songs = library::snapshot();
+  ImGui::TextColored(kGreen, "CANCIONES (%d)", (int)songs.size());
   ImGui::SameLine();
   ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
   ImGui::InputTextWithHint("##filtro", "Buscar artista o cancion", g_filter, sizeof(g_filter));
-  ImGui::TextDisabled("Aparecen las canciones que ya han sonado. Sin clasificar = Ambos.");
-  if (ImGui::SmallButton("Agregar canciones") && !scanner::isRunning()) g_confirmScan = true;
+  ImGui::TextDisabled("Las playlists se agregan desde la extension. Marca donde puede sonar cada cancion.");
+  if (ImGui::SmallButton("Cambiar todas las canciones a...") && !songs.empty()) g_changeAll = true;
   ImGui::SameLine();
-  if (ImGui::SmallButton("Cambiar todas las canciones a...") && !entries.empty()) g_changeAll = true;
+  if (ImGui::SmallButton("Releer playlists")) browser::refresh();
 
-  if (ImGui::BeginTable("trax", 3,
+  if (ImGui::BeginTable("trax", 4,
                         ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_BordersInnerH |
                             ImGuiTableFlags_SizingStretchProp,
                         ImVec2(0, ImGui::GetContentRegionAvail().y))) {
@@ -192,20 +198,26 @@ void drawWindow() {
     ImGui::TableSetupColumn("Artista", ImGuiTableColumnFlags_WidthStretch, 1.0f);
     ImGui::TableSetupColumn("Cancion", ImGuiTableColumnFlags_WidthStretch, 1.3f);
     ImGui::TableSetupColumn("Donde suena", ImGuiTableColumnFlags_WidthFixed);
+    ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed);
     ImGui::TableHeadersRow();
     std::string filter = g_filter;
     int row = 0;
-    for (const auto& e : entries) {
+    for (const auto& e : songs) {
       if (!matches(e, filter)) continue;
+      ImGui::PushID(row++);
       ImGui::TableNextRow();
       ImGui::TableNextColumn();
       ImGui::TextUnformatted(utf8(e.artist).c_str());
       ImGui::TableNextColumn();
       ImGui::TextUnformatted(utf8(e.title).c_str());
+      if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", serviceName(e.service));
       ImGui::TableNextColumn();
-      library::Category chosen;
-      if (categoryButtons(std::to_string(row).c_str(), e.category, chosen)) library::set(e.artist, e.title, chosen);
-      ++row;
+      library::Contexts chosen;
+      if (contextButtons("ctx", e.contexts, chosen)) library::setContexts(e.key, chosen);
+      ImGui::TableNextColumn();
+      if (ImGui::SmallButton(">")) player::playSong(e.key);
+      if (ImGui::IsItemHovered()) ImGui::SetTooltip("Reproducir ahora");
+      ImGui::PopID();
     }
     ImGui::EndTable();
   }
@@ -245,62 +257,20 @@ void drawChangeAllDialog() {
     if (ImGui::SmallButton("X")) g_changeAll = false;
     centeredText("Cambiar todas las canciones a...");
     ImGui::Dummy(ImVec2(0, 8));
-    static const library::Category cats[] = {library::Category::Races, library::Category::Menus,
-                                             library::Category::Both, library::Category::Never};
-    static const char* labels[] = {"Carrera", "Menu", "Ambas", "Ninguno"};
+    using library::bit;
+    using library::Mode;
+    static const library::Contexts values[] = {
+        library::Contexts(bit(Mode::Race) | bit(Mode::Drift) | bit(Mode::Drag) | bit(Mode::FreeRoam)),
+        bit(Mode::Menus), library::kAll, library::kNever};
+    static const char* labels[] = {"Carrera (todas las carreras y mundo libre)", "Menu", "Ambas", "Ninguno"};
     for (int i = 0; i < 4; ++i) {
       if (wideButton(labels[i], 1.0f)) {
-        library::setAll(cats[i]);
+        library::setAll(values[i]);
         g_changeAll = false;
       }
     }
   }
   ImGui::End();
-}
-
-void drawScanDialogs() {
-  if (g_confirmScan) {
-    if (beginDialog("##confirmar", 0.5f)) {
-      ImGui::Dummy(ImVec2(0, 8));
-      centeredText(
-          "Esta funcion comenzara a explorar su playlist para agregar las canciones a esta lista. "
-          "Para garantizar los mejores resultados, recomendamos desactivar el aleatorio (shuffle) y "
-          "activar la repeticion (loop) antes de comenzar el proceso.\n\n"
-          "Tambien es recomendable tener cuenta Premium de Spotify o un bloqueador de anuncios en "
-          "YouTube para evitar errores o pausas.");
-      ImGui::Dummy(ImVec2(0, 8));
-      if (wideButton("Comenzar", 0.49f)) {
-        scanner::start();
-        g_confirmScan = false;
-      }
-      ImGui::SameLine();
-      if (wideButton("Cancelar", 1.0f)) g_confirmScan = false;
-    }
-    ImGui::End();
-  }
-
-  scanner::Progress p = scanner::progress();
-  if (p.running) {
-    if (beginDialog("##explorando", 0.4f)) {
-      ImGui::Dummy(ImVec2(0, 8));
-      static const char* dots[] = {"", ".", "..", "..."};
-      char buf[160];
-      snprintf(buf, sizeof(buf), "Explorando playlist%s\n\n%d canciones recorridas, %d nuevas",
-               dots[(GetTickCount() / 400) % 4], p.seen, p.added);
-      centeredText(buf);
-      ImGui::Dummy(ImVec2(0, 8));
-      if (wideButton("Cancelar", 1.0f)) scanner::cancel();
-    }
-    ImGui::End();
-  } else if (p.finished) {
-    if (beginDialog("##resultado", 0.4f)) {
-      ImGui::Dummy(ImVec2(0, 8));
-      centeredText(p.message.c_str());
-      ImGui::Dummy(ImVec2(0, 8));
-      if (wideButton("OK", 1.0f)) scanner::dismiss();
-    }
-    ImGui::End();
-  }
 }
 
 bool install() { return installD3D9Hooks(); }
@@ -318,15 +288,12 @@ void open() {
 
 void render(IDirect3DDevice9* device) {
   if (!g_ready) init(device);
-  scanner::Progress p = scanner::progress();
-  bool dialogs = g_confirmScan || g_changeAll || p.running || p.finished;
-  if (!g_open && !dialogs) return;
+  if (!g_open && !g_changeAll) return;
   ImGui::GetIO().MouseDrawCursor = true;
   ImGui_ImplDX9_NewFrame();
   ImGui_ImplWin32_NewFrame();
   ImGui::NewFrame();
   if (g_open) drawWindow();
-  drawScanDialogs();
   drawChangeAllDialog();
   ImGui::EndFrame();
   ImGui::Render();

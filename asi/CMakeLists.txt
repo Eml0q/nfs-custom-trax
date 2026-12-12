@@ -25,9 +25,7 @@ add_library(NFSMusicPlayer SHARED
   src/text.cpp
   src/config.cpp
   src/library.cpp
-  src/director.cpp
-  src/scanner.cpp
-  src/media/smtc.cpp
+  src/player.cpp
   src/media/audio.cpp
   src/media/browser.cpp
   src/games/detect.cpp
@@ -51,6 +49,6 @@ add_library(NFSMusicPlayer SHARED
 target_include_directories(NFSMusicPlayer PRIVATE src ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends
                            ${minhook_SOURCE_DIR}/include ${json_SOURCE_DIR}/single_include)
 target_compile_definitions(NFSMusicPlayer PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE)
-target_link_libraries(NFSMusicPlayer PRIVATE version windowsapp ole32 d3d9 ws2_32 bcrypt)
+target_link_libraries(NFSMusicPlayer PRIVATE version ole32 d3d9 ws2_32 bcrypt)
 target_compile_options(NFSMusicPlayer PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/EHsc /permissive- /utf-8>)
 set_target_properties(NFSMusicPlayer PROPERTIES SUFFIX ".asi")

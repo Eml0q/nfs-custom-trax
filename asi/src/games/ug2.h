@@ -21,7 +21,7 @@ const char* toString(FlowState state);
 // Comprueba que el ejecutable es UG2 v1.2 (las direcciones solo valen para esa versión).
 bool isSupportedVersion();
 
-// Menús / carrera / otro, para el director.
+// Dónde está el jugador (menús, carrera, drift, drag, mundo libre), para la cola de música.
 library::Mode currentMode();
 
 // Instala los ganchos en el juego. Llamar desde DllMain (antes de que arranque el juego).

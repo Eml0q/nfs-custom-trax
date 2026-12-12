@@ -5,7 +5,8 @@
 //   Aquí se añade nuestro elemento (mismo icono que EA TRAX, texto propio).
 // - 0x4B6173: al aceptar un elemento, el juego mira el índice en 0x83AA04 (0..8) y abre su pantalla.
 //   Nuestro elemento usa el índice 9.
-// - 0x4FF9D0: GetLanguageStringOrNull(hash). Devuelve nuestros textos para nuestros hashes.
+// - 0x4FF9D0: GetLanguageStringOrNull. Recibe el hash en EDX (no en la pila) y devuelve el texto en EAX.
+//   Devolvemos nuestro texto para nuestro hash; el resto sigue a la función original.
 #include "games/ug2_menu.h"
 
 #include <windows.h>
@@ -13,6 +14,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <string>
 
 #include "log.h"
 #include "memory.h"
@@ -27,6 +29,7 @@ constexpr std::uintptr_t kAcceptTable = 0x004B620C;
 constexpr std::uintptr_t kAcceptNothing = 0x004B6206;
 constexpr std::uintptr_t kGetLanguageStringOrNull = 0x004FF9D0;
 constexpr std::uintptr_t kOperatorNew = 0x00575620;
+constexpr std::uintptr_t kSwitchPackage = 0x00537980;  // cdecl(const char* desde, const char* hacia, int)
 constexpr std::uintptr_t kCarouselItemCtor = 0x0051F670;  // __thiscall(item, iconHash, labelHash, 0)
 constexpr std::uintptr_t kCarouselItemDtor = 0x004AEB70;
 constexpr std::uintptr_t kSelectedOption = 0x0083AA04;
@@ -36,13 +39,9 @@ constexpr std::uint32_t kEaTraxIcon = 0xC52CCBF6;
 constexpr std::uint32_t kLabelCustomTrax = 0x4E4D5001;  // hash inventado (no existe en el juego)
 constexpr int kCustomTraxIndex = 9;
 
-using GetStringFn = const char*(__cdecl*)(std::uint32_t);
-GetStringFn g_origGetString = nullptr;
-
-const char* __cdecl hkGetLanguageStringOrNull(std::uint32_t hash) {
-  if (hash == kLabelCustomTrax) return "CUSTOM TRAX";
-  return g_origGetString(hash);
-}
+// Llamado por el gancho con `jmp`: la función original (trampolín de MinHook).
+void* g_origGetString = nullptr;
+const char g_customTraxLabel[] = "CUSTOM TRAX";
 
 // Manejador del elemento del carrusel: al seleccionarlo, marca nuestro índice (como hacen los del juego).
 void __fastcall itemHandler(void* /*self*/, void* /*edx*/, int, std::uint32_t msg, int, int, int) {
@@ -63,9 +62,13 @@ void __cdecl addCustomTraxItem(void* carousel) {
   reinterpret_cast<AddFn>(vtable[0x18 / 4])(carousel, item);
 }
 
-void __cdecl onCustomTraxAccepted() {
-  log::write("Opciones: CUSTOM TRAX seleccionado.");
+// Al aceptar, el juego ya ha hecho la animación de salida de la pantalla de Opciones y espera que el caso
+// abra otra pantalla con 0x537980(desde, hacia, 0). Si no se abre nada, Opciones queda oculta hasta pulsar
+// Atrás. Por eso se vuelve a abrir la misma pantalla (sirve igual en el menú principal y en el de pausa).
+void __cdecl onCustomTraxAccepted(const char* package) {
+  log::write(std::string("Opciones: CUSTOM TRAX seleccionado (") + (package ? package : "?") + ").");
   overlay::open();  // provisional: abre el menú del mod hasta tener la pantalla nativa
+  if (package) reinterpret_cast<void(__cdecl*)(const char*, const char*, int)>(kSwitchPackage)(package, package, 0);
 }
 
 // Los números en ensamblador son las mismas direcciones de arriba (el ensamblador en línea no admite constexpr).
@@ -96,14 +99,28 @@ __declspec(naked) void acceptStub() {
     jmp dword ptr [eax*4 + 0x004B620C]
   custom:
     pushad
+    push dword ptr [esi + 4]
     call onCustomTraxAccepted
+    add esp, 4
     popad
   nothing:
     push 0x004B6206
     ret
   }
 }
+// GetLanguageStringOrNull: hash en EDX. Solo EAX/ECX/EDX se pueden tocar (como en la original).
+__declspec(naked) void hkGetLanguageStringOrNull() {
+  __asm {
+    cmp edx, 0x4E4D5001
+    jne original
+    mov eax, offset g_customTraxLabel
+    ret
+  original:
+    jmp dword ptr [g_origGetString]
+  }
+}
 #else
+void hkGetLanguageStringOrNull() {}
 void afterEaTraxStub() {}
 void acceptStub() {}
 #endif
@@ -138,7 +155,7 @@ void install() {
   MH_STATUS st = MH_Initialize();
   if ((st != MH_OK && st != MH_ERROR_ALREADY_INITIALIZED) ||
       MH_CreateHook(reinterpret_cast<void*>(kGetLanguageStringOrNull), reinterpret_cast<void*>(&hkGetLanguageStringOrNull),
-                    reinterpret_cast<void**>(&g_origGetString)) != MH_OK ||
+                    &g_origGetString) != MH_OK ||
       MH_EnableHook(reinterpret_cast<void*>(kGetLanguageStringOrNull)) != MH_OK) {
     log::write("Menu nativo: no se pudo enganchar los textos del juego.");
     return;

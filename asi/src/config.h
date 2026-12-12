@@ -1,20 +1,22 @@
 #pragma once
 #include <windows.h>
 #include <filesystem>
+#include "library.h"
 
 namespace nmp::config {
-enum Action { kMenus = 0, kRaces, kBoth, kNever, kNext, kMenu, kActionCount };
+enum Action { kMenus = 0, kRaces, kAll, kNever, kNext, kMenu, kActionCount };
 
 struct Settings {
   int keys[kActionCount] = {VK_F5, VK_F6, VK_F7, VK_F8, VK_F9, VK_F10};
-  bool autoSkip = true;     // saltar canciones que no tocan en el estado actual
-  bool muteWhileSkipping = true;
-  int maxSkips = 30;
-  bool overlay = true;
-  bool pauseWithGame = true;  // pausar la música en la pausa del juego y en las cargas
+  bool overlay = true;            // menú Custom Trax
+  bool pauseWithGame = true;      // pausar la música en la pausa del juego, cargas y vídeos
   bool duckInterruptions = true;  // diálogos y mensajes: true = bajar volumen, false = pausar
   float duckLevel = 0.25f;        // volumen durante diálogos (0..1)
-  bool eaTraxFallback = true;     // si no hay reproductor, suena el EA Trax original      // menú Custom Trax        // tope de saltos seguidos (por si la playlist no tiene canciones válidas)
+  bool eaTraxFallback = true;     // sin extensión conectada suena el EA Trax original
+  bool shuffle = true;            // orden aleatorio (si no, el orden de la playlist)
+  library::Contexts defaultContexts = library::kAll;  // dónde suenan las canciones nuevas
+  bool browser = true;
+  int port = 26541;
 };
 
 // Llamar desde DllMain con el módulo del .asi.
