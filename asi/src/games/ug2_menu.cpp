@@ -18,6 +18,8 @@
 
 #include "log.h"
 #include "memory.h"
+#include "config.h"
+#include "games/ug2_jukebox.h"
 #include "overlay/overlay.h"
 
 namespace nmp::ug2::menu {
@@ -39,6 +41,7 @@ constexpr std::uint32_t kEaTraxIcon = 0xC52CCBF6;
 constexpr std::uint32_t kLabelCustomTrax = 0x4E4D5001;  // hash inventado (no existe en el juego)
 constexpr int kCustomTraxIndex = 9;
 
+bool g_nativeScreen = false;
 // Llamado por el gancho con `jmp`: la función original (trampolín de MinHook).
 void* g_origGetString = nullptr;
 const char g_customTraxLabel[] = "CUSTOM TRAX";
@@ -67,9 +70,22 @@ void __cdecl addCustomTraxItem(void* carousel) {
 // Atrás. Por eso se vuelve a abrir la misma pantalla (sirve igual en el menú principal y en el de pausa).
 void __cdecl onCustomTraxAccepted(const char* package) {
   log::write(std::string("Opciones: CUSTOM TRAX seleccionado (") + (package ? package : "?") + ").");
-  overlay::open();  // provisional: abre el menú del mod hasta tener la pantalla nativa
-  if (package) reinterpret_cast<void(__cdecl*)(const char*, const char*, int)>(kSwitchPackage)(package, package, 0);
+  if (!package) return;
+  using SwitchFn = void(__cdecl*)(const char*, const char*, int);
+  bool native = g_nativeScreen && config::get().nativeScreen;
+  if (native && jukebox::prepare()) {
+    // La pantalla del EA Trax, llenada con nuestras canciones.
+    reinterpret_cast<SwitchFn>(kSwitchPackage)(package, "EA_Trax_Jukebox.fng", 0);
+    return;
+  }
+  if (native) log::write("Custom Trax: aun no hay canciones de la extension; se abre el menu superpuesto.");
+  overlay::open();
+  reinterpret_cast<SwitchFn>(kSwitchPackage)(package, package, 0);
 }
+
+// Cualquier otra opción (EA TRAX incluido): la pantalla del EA Trax vuelve a ser la original.
+void __cdecl onOtherAccepted() { jukebox::setActive(false); }
+int __cdecl jukeboxActive() { return jukebox::active() ? 1 : 0; }
 
 // Los números en ensamblador son las mismas direcciones de arriba (el ensamblador en línea no admite constexpr).
 #ifdef _MSC_VER
@@ -94,6 +110,9 @@ __declspec(naked) void acceptStub() {
     mov eax, dword ptr ds:[0x0083AA04]
     cmp eax, 9
     je custom
+    pushad
+    call onOtherAccepted
+    popad
     cmp eax, 8
     ja nothing
     jmp dword ptr [eax*4 + 0x004B620C]
@@ -112,11 +131,24 @@ __declspec(naked) void acceptStub() {
 __declspec(naked) void hkGetLanguageStringOrNull() {
   __asm {
     cmp edx, 0x4E4D5001
-    jne original
-    mov eax, offset g_customTraxLabel
-    ret
+    je ours
+    cmp edx, 0x22FCCA3C  // JUKEBOX_EATRAX_TITLE
+    je maybe
+    cmp edx, 0xDCFB6B36  // OPT_EATRAX
+    je maybe
   original:
     jmp dword ptr [g_origGetString]
+  maybe:  // en la pantalla Custom Trax nativa, el título dice CUSTOM TRAX
+    push ecx
+    push edx
+    call jukeboxActive
+    pop edx
+    pop ecx
+    test eax, eax
+    jz original
+  ours:
+    mov eax, offset g_customTraxLabel
+    ret
   }
 }
 #else
@@ -162,6 +194,7 @@ void install() {
   }
   writeJump(kAfterEaTraxItem, reinterpret_cast<void*>(&afterEaTraxStub), 7);
   writeJump(kAcceptSwitch, reinterpret_cast<void*>(&acceptStub), 21);
+  g_nativeScreen = jukebox::install();  // el .ini se lee después; se mira al aceptar
   log::write("Menu nativo: CUSTOM TRAX anadido a Opciones.");
 }
 }  // namespace nmp::ug2::menu

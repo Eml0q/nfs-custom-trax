@@ -31,7 +31,8 @@ const char* kDefaultIni =
     "EATraxSinExtension=1  ; si la extension del navegador no esta conectada, suena el EA Trax original\r\n"
     "\r\n"
     "[Menu]\r\n"
-    "CustomTrax=1          ; 0 desactiva el menu (por si choca con otro mod grafico)\r\n"
+    "CustomTrax=1          ; 0 desactiva el menu superpuesto (F10) (por si choca con otro mod grafico)\r\n"
+    "PantallaNativa=1      ; CUSTOM TRAX en Opciones abre una pantalla igual que la del EA Trax\r\n"
     "\r\n"
     "[Navegador]\r\n"
     "Extension=1           ; aceptar la extension NFS Custom Trax (Spotify, YouTube Music, TIDAL)\r\n"
@@ -100,6 +101,7 @@ void load() {
   // EATraxSinReproductor es el nombre antiguo (v0.7).
   g_settings.eaTraxFallback = readInt(L"EATraxSinExtension", readInt(L"EATraxSinReproductor", 1)) != 0;
   g_settings.overlay = GetPrivateProfileIntW(L"Menu", L"CustomTrax", 1, ini.c_str()) != 0;
+  g_settings.nativeScreen = GetPrivateProfileIntW(L"Menu", L"PantallaNativa", 1, ini.c_str()) != 0;
   g_settings.browser = GetPrivateProfileIntW(L"Navegador", L"Extension", 1, ini.c_str()) != 0;
   g_settings.port = (int)GetPrivateProfileIntW(L"Navegador", L"Puerto", 26541, ini.c_str());
   log::write("Configuracion cargada (canciones nuevas: " + library::contextsText(g_settings.defaultContexts) +

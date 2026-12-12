@@ -9,6 +9,7 @@ enum Action { kMenus = 0, kRaces, kAll, kNever, kNext, kMenu, kActionCount };
 struct Settings {
   int keys[kActionCount] = {VK_F5, VK_F6, VK_F7, VK_F8, VK_F9, VK_F10};
   bool overlay = true;            // menú Custom Trax
+  bool nativeScreen = true;       // CUSTOM TRAX en Opciones abre la pantalla del EA Trax con nuestras canciones
   bool pauseWithGame = true;      // pausar la música en la pausa del juego, cargas y vídeos
   bool duckInterruptions = true;  // diálogos y mensajes: true = bajar volumen, false = pausar
   float duckLevel = 0.25f;        // volumen durante diálogos (0..1)

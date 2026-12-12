@@ -14,7 +14,7 @@
 #include "player.h"
 
 namespace {
-constexpr const char* kModVersion = "0.8.1";
+constexpr const char* kModVersion = "0.9.0";
 bool g_hooksInstalled = false;
 
 bool exeIs(const wchar_t* name) {
