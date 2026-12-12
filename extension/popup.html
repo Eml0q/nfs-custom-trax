@@ -7,23 +7,32 @@
 <body>
   <h1>NFS Custom Trax</h1>
   <div class="row"><span>Juego</span><b id="game">…</b></div>
-  <div class="row"><span>YouTube Music</span><b id="tab">…</b></div>
+  <div class="row"><span>Pestañas</span><b id="tabs">…</b></div>
   <div class="row"><span>Sonando</span><b id="track">—</b></div>
-  <div class="row"><span>Canciones leídas</span><b id="count">0</b></div>
 
-  <label for="link">Link de la playlist de YouTube Music</label>
-  <input id="link" type="url" placeholder="https://music.youtube.com/playlist?list=..." />
-  <button id="open">Abrir playlist</button>
-  <p class="hint">Ábrela antes de entrar al juego y deja la pestaña abierta. Para que salgan todas las
-    canciones, abre la cola ("A continuación") y baja hasta el final una vez.</p>
+  <h2>Playlists</h2>
+  <ul id="playlists"></ul>
+  <p id="empty" class="hint">Todavía no hay playlists. Pega el enlace de una de Spotify, YouTube Music o TIDAL.</p>
+
+  <div class="add">
+    <input id="link" type="url" placeholder="Enlace de la playlist" autocomplete="off" />
+    <button id="addBtn">Añadir</button>
+  </div>
+  <p id="detected" class="hint"></p>
   <p id="error" class="error"></p>
+  <p class="hint">Deja abierta la pestaña del servicio (con la sesión iniciada) y pulsa play una vez en ella para que
+    el navegador permita el audio. Después el juego elige cada canción.</p>
 
   <details>
     <summary>Avanzado</summary>
+    <label class="check"><input id="endGuard" type="checkbox" /> Parar al final de cada canción (evita que el
+      servicio ponga canciones por su cuenta: autoplay, radio, automix)</label>
     <label for="port">Puerto (igual que en NFSMusicPlayer.ini)</label>
-    <input id="port" type="number" min="1024" max="65535" />
-    <button id="savePort">Guardar</button>
+    <div class="add">
+      <input id="port" type="number" min="1024" max="65535" />
+      <button id="savePort">Guardar</button>
+    </div>
   </details>
-  <script src="popup.js"></script>
+  <script type="module" src="popup.js"></script>
 </body>
 </html>

@@ -11,3 +11,22 @@ button { margin-top: 6px; width: 100%; padding: 7px; border: 0; border-radius: 4
 .hint { color: #9aa3ad; font-size: 12px; line-height: 1.35; }
 .error { color: #ff7a6b; font-size: 12px; min-height: 1em; }
 details { margin-top: 6px; color: #9aa3ad; }
+body { width: 360px; }
+h2 { font-size: 13px; margin: 14px 0 6px; color: #f5a623; text-transform: uppercase; letter-spacing: .5px; }
+ul { list-style: none; margin: 0; padding: 0; }
+li { display: flex; align-items: center; gap: 6px; padding: 5px 0; border-bottom: 1px solid #262a31; }
+li .info { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+li .info b, li .info small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+li .info small { color: #9aa3ad; }
+.badge { font-size: 10px; font-weight: 700; padding: 2px 5px; border-radius: 3px; color: #14161a; white-space: nowrap; }
+.badge.spotify { background: #1ed760; }
+.badge.ytmusic { background: #ff4e45; }
+.badge.tidal { background: #e8e8e8; }
+button.icon { width: auto; margin: 0; padding: 3px 7px; background: #262a31; color: #e8e8e8; font-weight: 400; }
+button.icon:hover { background: #333944; }
+.add { display: flex; gap: 6px; margin-top: 10px; }
+.add input { flex: 1; }
+.add button { width: auto; margin: 0; padding: 6px 12px; }
+.check { display: flex; gap: 6px; align-items: flex-start; line-height: 1.35; }
+.check input { width: auto; margin-top: 2px; }
+#detected { color: #5fd38d; min-height: 1em; margin: 4px 0 0; }
