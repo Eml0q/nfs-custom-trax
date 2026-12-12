@@ -1,4 +1,4 @@
-import { SERVICES, parsePlaylistLink } from "./lib/links.js";
+import { SERVICES, CONTEXTS, DEFAULT_CONTEXTS, parsePlaylistLink } from "./lib/links.js";
 
 const $ = (id) => document.getElementById(id);
 const send = (msg) => chrome.runtime.sendMessage(msg);
@@ -16,6 +16,24 @@ function button(text, title, onClick) {
   b.addEventListener("click", onClick);
   return b;
 }
+
+// Fila de casillas de contexto. onChange recibe la lista nueva de ids marcados.
+function contextBoxes(container, selected, onChange) {
+  container.textContent = "";
+  for (const c of CONTEXTS) {
+    const label = document.createElement("label");
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.value = c.id;
+    box.checked = selected.includes(c.id);
+    box.addEventListener("change", () => onChange([...container.querySelectorAll("input:checked")].map((b) => b.value)));
+    label.append(box, c.name);
+    container.append(label);
+  }
+}
+
+let newContexts = [...DEFAULT_CONTEXTS];
+contextBoxes($("newContexts"), newContexts, (list) => (newContexts = list));
 
 let lastList = "";
 function renderPlaylists(list) {
@@ -41,7 +59,11 @@ function renderPlaylists(list) {
       sub.textContent = p.error;
       sub.className = "error";
     } else sub.textContent = `${p.count} canciones`;
-    info.append(name, sub);
+    const ctx = document.createElement("div");
+    ctx.className = "ctx small";
+    contextBoxes(ctx, p.contexts, (contexts) => send({ type: "setContexts", key: p.key, contexts }));
+    if (!p.contexts.length) sub.textContent += " · no sonará en ningún sitio";
+    info.append(name, sub, ctx);
     li.append(
       badge,
       info,
@@ -78,12 +100,14 @@ $("link").addEventListener("input", () => {
 
 $("addBtn").addEventListener("click", async () => {
   $("error").textContent = "";
-  const r = await send({ type: "add", link: $("link").value });
+  const r = await send({ type: "add", link: $("link").value, contexts: newContexts });
   if (!r?.ok) {
     $("error").textContent = r?.error || "No se pudo añadir.";
     return;
   }
   $("link").value = "";
+  newContexts = [...DEFAULT_CONTEXTS];
+  contextBoxes($("newContexts"), newContexts, (list) => (newContexts = list));
   $("detected").textContent = `Leyendo la playlist de ${SERVICES[r.service].name}…`;
   refresh();
 });

@@ -1,11 +1,41 @@
 // Detecta la plataforma y el id de una playlist usando solo el enlace.
 // Módulo sin dependencias: lo usan el service worker, el popup y las pruebas (node --test).
 
+// hosts: donde puede estar el reproductor web. TIDAL lo sirve en listen.tidal.com y también en tidal.com
+// (listen.tidal.com puede redirigir a tidal.com).
 export const SERVICES = {
-  spotify: { name: "Spotify", origin: "https://open.spotify.com", match: "https://open.spotify.com/*" },
-  ytmusic: { name: "YouTube Music", origin: "https://music.youtube.com", match: "https://music.youtube.com/*" },
-  tidal: { name: "TIDAL", origin: "https://listen.tidal.com", match: "https://listen.tidal.com/*" },
+  spotify: { name: "Spotify", origin: "https://open.spotify.com", hosts: ["open.spotify.com"] },
+  ytmusic: { name: "YouTube Music", origin: "https://music.youtube.com", hosts: ["music.youtube.com"] },
+  tidal: { name: "TIDAL", origin: "https://listen.tidal.com", hosts: ["listen.tidal.com", "tidal.com", "www.tidal.com"] },
 };
+for (const s of Object.values(SERVICES)) s.match = s.hosts.map((h) => `https://${h}/*`);
+
+// Servicio de una URL de pestaña (o null).
+export function serviceOfUrl(url) {
+  let host;
+  try {
+    host = new URL(url).hostname.toLowerCase();
+  } catch (e) {
+    return null;
+  }
+  for (const [service, s] of Object.entries(SERVICES)) if (s.hosts.includes(host)) return service;
+  return null;
+}
+
+// Contextos del juego en los que puede sonar una playlist (mismos nombres que el .asi).
+export const CONTEXTS = [
+  { id: "menus", name: "Menús" },
+  { id: "carreras", name: "Carreras" },
+  { id: "libre", name: "Libre" },
+  { id: "drift", name: "Drift" },
+  { id: "drag", name: "Drag" },
+];
+// Por defecto, como el EA Trax original: drift y drag desactivados.
+export const DEFAULT_CONTEXTS = ["menus", "carreras", "libre"];
+export function normalizeContexts(list) {
+  if (!Array.isArray(list)) return [...DEFAULT_CONTEXTS];
+  return CONTEXTS.map((c) => c.id).filter((id) => list.includes(id));
+}
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SPOTIFY_ID = /^[A-Za-z0-9]{22}$/;

@@ -30,3 +30,11 @@ button.icon:hover { background: #333944; }
 .check { display: flex; gap: 6px; align-items: flex-start; line-height: 1.35; }
 .check input { width: auto; margin-top: 2px; }
 #detected { color: #5fd38d; min-height: 1em; margin: 4px 0 0; }
+.ctx { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.ctx label { display: flex; align-items: center; gap: 3px; margin: 0; color: #e8e8e8; cursor: pointer; white-space: nowrap; }
+.ctx input { width: auto; margin: 0; accent-color: #f5a623; }
+.ctx.small { margin-top: 3px; font-size: 11px; }
+.ctx.small label { color: #9aa3ad; }
+.ctx-new { display: flex; gap: 8px; align-items: center; margin-top: 8px; color: #9aa3ad; }
+li { align-items: flex-start; }
+li .badge, li button.icon { margin-top: 2px; }

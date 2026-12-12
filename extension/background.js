@@ -1,6 +1,6 @@
 // Service worker: habla con el juego (WebSocket en 127.0.0.1, protocolo v2 en docs/PROTOCOL.md),
 // guarda las playlists del usuario y reparte los comandos del juego a la pestaña del servicio que toca.
-import { SERVICES, parsePlaylistLink, textKey } from "./lib/links.js";
+import { SERVICES, parsePlaylistLink, textKey, serviceOfUrl, normalizeContexts } from "./lib/links.js";
 
 const DEFAULT_PORT = 26541;
 const PROTOCOL = 2;
@@ -113,7 +113,14 @@ function sendLibrary(list) {
     type: "library",
     playlists: list
       .filter((p) => p.tracks?.length)
-      .map(({ service, playlistId, name, url, tracks }) => ({ service, playlistId, name, url, tracks })),
+      .map(({ service, playlistId, name, url, tracks, contexts }) => ({
+        service,
+        playlistId,
+        name,
+        url,
+        contexts: normalizeContexts(contexts),
+        tracks,
+      })),
   });
 }
 
@@ -153,11 +160,6 @@ function result(msg, ok, error, extra = {}) {
 }
 
 // ---------- pestañas ----------
-function serviceOfUrl(url) {
-  for (const [service, s] of Object.entries(SERVICES)) if (url?.startsWith(s.origin)) return service;
-  return null;
-}
-
 function currentTabId() {
   if (currentTab != null && sites.has(currentTab)) return currentTab;
   let best = null;
@@ -204,7 +206,11 @@ async function requestSite(service, msg, { openUrl, timeoutMs = 30000, makeCurre
       await chrome.tabs.reload(existing[0].id);
     }
     tabId = await waitForSite(service, 30000);
-    if (tabId == null) return { ok: false, error: `no se pudo abrir ${SERVICES[service].name}` };
+    if (tabId == null) {
+      const open = await chrome.tabs.query({});
+      const urls = open.map((t) => t.url || t.pendingUrl || "").filter((u) => /tidal|spotify|youtube/i.test(u));
+      return { ok: false, error: `${SERVICES[service].name} no respondió en 30 s (pestañas: ${urls.join(", ") || "ninguna"}). Recarga la pestaña e inténtalo con ↻.` };
+    }
   }
   if (makeCurrent) currentTab = tabId;
   // Si la pestaña recarga a mitad (navegar a la playlist), la respuesta llega por la conexión nueva.
@@ -323,17 +329,28 @@ async function readPlaylist(key) {
   }
 }
 
-async function addPlaylist(link) {
+async function addPlaylist(link, contexts) {
   const parsed = parsePlaylistLink(link);
   if (!parsed.ok) return parsed;
   const list = await getPlaylists();
   const key = keyOf(parsed);
-  if (!list.some((p) => keyOf(p) === key)) {
-    list.push({ service: parsed.service, playlistId: parsed.playlistId, url: parsed.url, name: "", tracks: [], updatedAt: 0, error: "" });
-    await savePlaylists(list);
+  const existing = list.find((p) => keyOf(p) === key);
+  if (existing) {
+    existing.contexts = normalizeContexts(contexts);
+  } else {
+    list.push({ service: parsed.service, playlistId: parsed.playlistId, url: parsed.url, name: "", contexts: normalizeContexts(contexts), tracks: [], updatedAt: 0, error: "" });
   }
+  await savePlaylists(list);
   readPlaylist(key);
   return { ok: true, service: parsed.service };
+}
+
+async function setContexts(key, contexts) {
+  const list = await getPlaylists();
+  const p = list.find((x) => keyOf(x) === key);
+  if (!p) return;
+  p.contexts = normalizeContexts(contexts);
+  await savePlaylists(list); // vuelve a mandar library: el juego aplica los contextos nuevos
 }
 
 async function removePlaylist(key) {
@@ -358,6 +375,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
           service: p.service,
           name: p.name,
           url: p.url,
+          contexts: normalizeContexts(p.contexts),
           count: p.tracks?.length || 0,
           updatedAt: p.updatedAt,
           error: p.error,
@@ -368,7 +386,10 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       case "detect":
         return parsePlaylistLink(msg.link);
       case "add":
-        return addPlaylist(msg.link);
+        return addPlaylist(msg.link, msg.contexts);
+      case "setContexts":
+        await setContexts(msg.key, msg.contexts);
+        return { ok: true };
       case "remove":
         await removePlaylist(msg.key);
         return { ok: true };

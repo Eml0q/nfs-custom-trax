@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parsePlaylistLink, textKey } from "../lib/links.js";
+import { parsePlaylistLink, textKey, serviceOfUrl, normalizeContexts } from "../lib/links.js";
 
 const ok = (link, service, playlistId) => {
   const r = parsePlaylistLink(link);
@@ -47,4 +47,18 @@ test("otros", () => {
 
 test("textKey", () => {
   assert.equal(textKey("Canción (Remastered 2011)", "Artista, Otro"), textKey("cancion", "ARTISTA"));
+});
+
+test("serviceOfUrl", () => {
+  assert.equal(serviceOfUrl("https://tidal.com/browse/playlist/x"), "tidal");
+  assert.equal(serviceOfUrl("https://listen.tidal.com/playlist/x"), "tidal");
+  assert.equal(serviceOfUrl("https://open.spotify.com/"), "spotify");
+  assert.equal(serviceOfUrl("https://music.youtube.com/watch?v=1"), "ytmusic");
+  assert.equal(serviceOfUrl("https://evil.com/tidal.com"), null);
+});
+
+test("contextos", () => {
+  assert.deepEqual(normalizeContexts(undefined), ["menus", "carreras", "libre"]);
+  assert.deepEqual(normalizeContexts(["drag", "menus", "x"]), ["menus", "drag"]);
+  assert.deepEqual(normalizeContexts([]), []);
 });

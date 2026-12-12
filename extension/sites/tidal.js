@@ -84,7 +84,9 @@
   }
 
   // ---------- página ----------
-  const onPlaylistPage = (uuid) => location.pathname.toLowerCase() === `/playlist/${uuid}`;
+  // El reproductor puede estar en listen.tidal.com/playlist/... o en tidal.com/browse/playlist/...
+  const onPlaylistPage = (uuid) => new RegExp(`^(/browse)?/playlist/${uuid}/?$`, "i").test(location.pathname);
+  const playerPath = (kind, id) => `${location.pathname.startsWith("/browse") || location.hostname !== "listen.tidal.com" ? "/browse" : ""}/${kind}/${id}`;
   const rows = () => [...document.querySelectorAll("[data-track-id]")].filter((r) => !r.closest('[data-test="footer-player"], #footerPlayer'));
 
   function rowData(row) {
@@ -101,10 +103,10 @@
   async function goToPlaylist(msg) {
     if (onPlaylistPage(msg.playlistId)) return;
     // TIDAL es una SPA con react-router: intentar sin recargar.
-    history.pushState({}, "", `/playlist/${msg.playlistId}`);
+    history.pushState({}, "", playerPath("playlist", msg.playlistId));
     window.dispatchEvent(new PopStateEvent("popstate", { state: {} }));
     if (await waitFor(() => onPlaylistPage(msg.playlistId) && rows()[0], 6000)) return;
-    N.navigateAndResume(`/playlist/${msg.playlistId}`, msg);
+    N.navigateAndResume(playerPath("playlist", msg.playlistId), msg);
   }
 
   async function readViaPage(msg) {
@@ -201,7 +203,7 @@
     if (!row) {
       // No está en la playlist abierta: abrir la página de la canción y darle a play.
       log(`la canción ${msg.id} no está en la página; abriendo la canción`);
-      history.pushState({}, "", `/track/${msg.id}`);
+      history.pushState({}, "", playerPath("track", msg.id));
       window.dispatchEvent(new PopStateEvent("popstate", { state: {} }));
       const b = await waitFor(() => document.querySelector('main [data-test="play-button"], main button[data-test*="play"]'), 8000);
       if (!b) throw new Error("no encuentro la canción en TIDAL");

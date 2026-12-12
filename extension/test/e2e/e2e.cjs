@@ -123,6 +123,7 @@ const check = (cond, label) => {
       fetch("https://api.tidal.com/v1/users/1?countryCode=ES", { headers: { authorization: "Bearer TDTOKEN" } });
     </script></body></html>`;
   await ctx.route("https://listen.tidal.com/**", (route) => route.fulfill({ contentType: "text/html", body: tdPage }));
+  await ctx.route("https://tidal.com/**", (route) => route.fulfill({ contentType: "text/html", body: tdPage }));
   await ctx.route("https://api.tidal.com/**", async (route) => {
     const req = route.request();
     if (req.method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
@@ -155,7 +156,7 @@ const check = (cond, label) => {
   spPage_ = await ctx.newPage();
   await spPage_.goto("https://open.spotify.com/");
   const tdTab = await ctx.newPage();
-  await tdTab.goto("https://listen.tidal.com/");
+  await tdTab.goto("https://tidal.com/browse");
   for (const p of [ytTab, spPage_, tdTab]) p.on("pageerror", (e) => console.log("  [page error]", p.url(), e.message));
   await wait(1500);
   const popup = await ctx.newPage();
@@ -170,6 +171,7 @@ const check = (cond, label) => {
   let lib = await waitMsg((m) => m.type === "library" && m.playlists.some((p) => p.service === "ytmusic"), 20000);
   const yt = lib?.playlists.find((p) => p.service === "ytmusic");
   check(yt && yt.name === "Carreras UG2" && yt.tracks.map((t) => t.id).join() === "aaaaaaaaaa1,aaaaaaaaaa3,aaaaaaaaaa4", `library YT: ${yt && yt.tracks.map((t) => t.id)}`);
+  check(JSON.stringify(yt?.contexts) === '["menus","carreras","libre"]', `contextos por defecto: ${yt && yt.contexts}`);
   check(ytAuth === "SAPISIDHASH 1_abc", "InnerTube usa la autorización de la propia página");
 
 
@@ -218,9 +220,12 @@ const check = (cond, label) => {
   // TIDAL
   await popup.fill("#link", `https://tidal.com/browse/playlist/${TD_PL}`);
   check((await popup.textContent("#detected")).includes("TIDAL"), "popup detecta TIDAL");
+  // Playlist solo para drift.
+  for (const id of ["menus", "carreras", "libre", "drift"]) await popup.click(`#newContexts input[value="${id}"]`);
   await popup.click("#addBtn");
   lib = await waitMsg((m) => m.type === "library" && m.playlists.some((p) => p.service === "tidal"), 20000);
   const td = lib?.playlists.find((p) => p.service === "tidal");
+  check(JSON.stringify(td?.contexts) === '["drift"]', `contextos elegidos al añadir: ${td && td.contexts}`);
   check(td && td.name === "Circuito" && td.tracks.length === 2 && td.tracks[1].title === "Dos (Remix)" && td.tracks[1].artist === "B, C", `library TIDAL: ${td && JSON.stringify(td.tracks)}`);
   fromExt.length = 0;
   toExt({ cmd: "playTrack", service: "tidal", playlistId: TD_PL, id: "222" });
@@ -234,6 +239,12 @@ const check = (cond, label) => {
   await wait(1200);
   const items = await popup.$$eval("#playlists li", (lis) => lis.map((l) => l.textContent));
   check(items.length === 3, `popup lista 3 playlists: ${items.join(" | ")}`);
+  // Cambiar contextos desde la lista: vuelve a mandar library.
+  fromExt.length = 0;
+  await popup.click('#playlists li:nth-child(3) .ctx input[value="drag"]');
+  lib = await waitMsg((m) => m.type === "library");
+  check(JSON.stringify(lib?.playlists.find((p) => p.service === "tidal")?.contexts) === '["drift","drag"]', "cambiar casillas en la lista reenvía library");
+  await wait(1200);
   await popup.screenshot({ path: path.join(__dirname, "popup.png") });
 
   console.log(fails ? `\n${fails} FALLOS` : "\nTODO OK");
