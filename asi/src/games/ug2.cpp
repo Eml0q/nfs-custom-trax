@@ -104,21 +104,60 @@ void updateHold(FlowState state) {
 std::atomic<int> g_mode{(int)library::Mode::Other};
 library::Mode g_candidate = library::Mode::Other;
 DWORD g_candidateSince = 0;
-std::string g_lastHudLog;
 
+// Parámetros de la carrera (speed2.exe v1.2). Deducidos del código que elige el marcador (0x5F1840) y la
+// lista de circuitos por tipo (0x56C500); pendientes de confirmar en el juego con el diagnóstico de abajo.
+constexpr std::uintptr_t kRaceHumans = 0x0089E7C0;  // int: jugadores humanos (1, o 2 a pantalla partida)
+constexpr std::uintptr_t kRaceAI = 0x0089E7C4;      // int: rivales de la CPU
+constexpr std::uintptr_t kRaceDrag = 0x0089E7D8;    // bool
+constexpr std::uintptr_t kRaceDrift = 0x0089E7D9;   // bool
+constexpr std::uintptr_t kRaceFlag20 = 0x0089E7E5;  // bool: tipo especial (posible conducción libre)
+constexpr std::uintptr_t kRaceFlag20b = 0x00836474; // int: lo mismo, forzado
+constexpr std::uintptr_t kGameMode = 0x00850078;    // int: modo de juego (1 carrera profesional, 8, 0x200...)
+
+std::string g_lastDiag;
+
+// Escribe en el log los valores que sirven para distinguir carrera y modo libre cuando cambian.
+void logDiagnostics(bool drift, bool drag, bool race) {
+  char buf[256];
+  const auto* p = reinterpret_cast<const std::uint8_t*>(0x0089E7B0);
+  std::string bytes;
+  for (int i = 0; i < 0x40; ++i) {
+    char h[4];
+    wsprintfA(h, "%02X", p[i]);
+    bytes += h;
+    if (i % 4 == 3) bytes += ' ';
+  }
+  wsprintfA(buf, "modo=%X modo2=%X ia=%d humanos=%d 836474=%X 890100=%X/%X/%X/%X hud=%s%s%s",
+            *reinterpret_cast<int*>(kGameMode), *reinterpret_cast<int*>(0x00850088), *reinterpret_cast<int*>(kRaceAI),
+            *reinterpret_cast<int*>(kRaceHumans), *reinterpret_cast<int*>(kRaceFlag20b),
+            *reinterpret_cast<int*>(0x00890100), *reinterpret_cast<int*>(0x00890104),
+            *reinterpret_cast<int*>(0x00890108), *reinterpret_cast<int*>(0x0089010C), drift ? "D" : "",
+            drag ? "A" : "", race ? "C" : "");
+  std::string line = std::string(buf) + " | 89E7B0: " + bytes;
+  if (line != g_lastDiag) {
+    g_lastDiag = line;
+    log::write("Diagnostico carrera: " + line);
+  }
+}
+
+// Modo libre = conducir por la ciudad sin estar en ninguna prueba: el mundo abierto del modo carrera
+// (entre pruebas) y la conducción libre que se elige en el menú principal.
 library::Mode detectMode(FlowState state) {
   if (state == FlowState::InFrontend) return library::Mode::Menus;
   if (state != FlowState::Racing) return library::Mode::Other;
-  bool drift = pushed(kHudDrift), drag = pushed(kHudDrag), race = anyPushed(kRaceHuds, std::size(kRaceHuds));
-  std::string hud = std::string(drift ? "Drift " : "") + (drag ? "Drag " : "") + (race ? "Carrera " : "");
-  if (hud != g_lastHudLog) {  // diagnóstico para comprobar la detección en el PC del jugador
-    g_lastHudLog = hud;
-    log::write("Marcador en pantalla: " + (hud.empty() ? std::string("ninguno (mundo libre)") : hud));
-  }
+  bool hudDrift = pushed(kHudDrift), hudDrag = pushed(kHudDrag), hudRace = anyPushed(kRaceHuds, std::size(kRaceHuds));
+  logDiagnostics(hudDrift, hudDrag, hudRace);
+  bool drift = hudDrift || *reinterpret_cast<volatile std::uint8_t*>(kRaceDrift) != 0;
+  bool drag = hudDrag || *reinterpret_cast<volatile std::uint8_t*>(kRaceDrag) != 0;
   if (drift) return library::Mode::Drift;
   if (drag) return library::Mode::Drag;
-  if (race) return library::Mode::Race;
-  return library::Mode::FreeRoam;
+  // El modo libre usa el mismo marcador que una carrera normal: se distingue porque no hay rivales.
+  bool special = *reinterpret_cast<volatile std::uint8_t*>(kRaceFlag20) != 0 ||
+                 *reinterpret_cast<volatile int*>(kRaceFlag20b) != 0;
+  int ai = *reinterpret_cast<volatile int*>(kRaceAI);
+  if (special || ai <= 0 || !hudRace) return library::Mode::FreeRoam;
+  return library::Mode::Race;
 }
 
 void updateMode(FlowState state) {
