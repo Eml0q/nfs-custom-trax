@@ -31,7 +31,11 @@ const char* kDefaultIni =
     "EATraxSinReproductor=1   ; si no hay ninguna app de musica abierta, suena el EA Trax original\r\n"
     "\r\n"
     "[Menu]\r\n"
-    "CustomTrax=1          ; 0 desactiva el menu (por si choca con otro mod grafico)\r\n";
+    "CustomTrax=1          ; 0 desactiva el menu (por si choca con otro mod grafico)\r\n"
+    "\r\n"
+    "[Navegador]\r\n"
+    "Extension=1           ; aceptar la extension NFS Custom Trax del navegador (YouTube Music)\r\n"
+    "Puerto=26541          ; debe coincidir con el de la extension\r\n";
 
 int parseKey(std::wstring s) {
   // Quitar comentarios y espacios.
