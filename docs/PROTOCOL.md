@@ -49,6 +49,11 @@ Todas las playlists que el usuario añadió en la extensión, completas (no solo
 - `tabOpen:false` (sin más campos) si no hay ninguna pestaña de música.
 - `id` puede ir vacío si la página no lo expone; el juego entonces compara por `title`+`artist`.
 - `ended:true` cuando la canción terminó (o faltan menos de ~1 s). Es la señal para que el juego mande la siguiente.
+  Con la opción "Parar al final de cada canción" (activada por defecto) la extensión pausa la canción en su
+  último ~0,4 s y sigue mandando `ended:true`, para que el servicio no pase solo a otra (autoplay/automix).
+- Si el servicio cambia de canción por su cuenta (sin `playTrack`), la extensión la pausa y manda su `state`
+  con `ended:true`: el juego elige la siguiente.
+- `inLibrary` (opcional): `true` si la canción que suena está en alguna playlist de `library`.
 
 ### `result` (respuesta a un comando)
 ```json
