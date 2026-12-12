@@ -1,39 +1,57 @@
-# NFS Custom Trax (extensión del navegador) · prototipo
+# NFS Custom Trax (extensión del navegador) · v0.2
 
-Conecta **YouTube Music** en tu navegador (Chrome, Edge, Brave u Opera) con el mod. Con la extensión el
-juego no tiene que ir dando "siguiente" a ciegas: lee la cola de la playlist y reproduce directamente una
-canción que toque en menús o en carreras.
+Conecta **Spotify**, **YouTube Music** y **TIDAL** (sus reproductores web) con el mod. El juego elige cada
+canción según el momento (menús, carrera...) y la extensión la reproduce. Si la extensión no está conectada,
+el juego usa el EA Trax original.
 
-Si la extensión no está, el mod sigue funcionando como antes con los controles de Windows.
+Funciona en Chrome, Edge, Brave, Opera y Vivaldi. No hace falta registrar ninguna app de desarrollador:
+la extensión usa la sesión que ya tienes iniciada en cada web.
 
-## Probar el prototipo
+## Instalar
 
-1. Copia `NFSMusicPlayer.asi` (de esta rama) a `scripts` como siempre.
-2. Abre `chrome://extensions` (en Edge: `edge://extensions`), activa **Modo de desarrollador**,
+1. Abre `chrome://extensions` (en Edge: `edge://extensions`), activa **Modo de desarrollador**,
    pulsa **Cargar descomprimida** y elige esta carpeta `extension`.
-3. Inicia sesión en music.youtube.com si no lo estás.
-4. Pulsa el icono de la extensión, pega el link de tu playlist y pulsa **Abrir playlist**.
-   Para que se lean todas las canciones, abre la cola ("A continuación") y baja hasta el final una vez.
-5. Abre el juego. En el popup, "Juego" debe pasar a **conectado**.
+2. Inicia sesión en la web del servicio: open.spotify.com, music.youtube.com o listen.tidal.com.
 
-Qué mirar:
-- En menús y en carreras, cuando la canción no toca, debe saltar **directamente** a una válida (un solo salto).
-- `NFSMusicPlayer.log` debe mostrar líneas `Navegador: ...` y `Cancion (navegador): ...`.
-- Que el juego no pierda el foco y que la música arranque sin tener que hacer clic en la pestaña.
+## Usar
+
+1. Pulsa el icono de la extensión y pega el enlace de una playlist. La plataforma se detecta sola por el enlace:
+   - `https://open.spotify.com/playlist/...` (también `spotify:playlist:...`)
+   - `https://music.youtube.com/playlist?list=...` (también enlaces de youtube.com con `?list=`)
+   - `https://tidal.com/browse/playlist/...` o `https://listen.tidal.com/playlist/...`
+2. Pulsa **Añadir**. La extensión lee la playlist **entera** y la guarda; no hay que volver a leerla salvo que
+   la cambies (botón ↻). Puedes añadir varias, de servicios distintos.
+3. Deja abierta la pestaña del servicio y pulsa play una vez en ella (el navegador no deja sonar audio hasta
+   el primer clic en la pestaña).
+4. Abre el juego. En el popup, "Juego" pasa a **conectado**.
+
+Botones de cada playlist: ↗ abrirla, ↻ volver a leerla, ✕ quitarla.
+
+## Cómo evita las canciones que no son de la playlist
+
+- La lista de canciones se lee de la playlist guardada (con la API interna de cada web), nunca de la cola de
+  reproducción. Así no entran las que añade el automix/autoplay ni las "Sugerencias" de YouTube Music.
+- **Parar al final de cada canción** (en *Avanzado*, activado por defecto): al acabar una canción la extensión la
+  pausa y avisa al juego, que manda la siguiente. Si el servicio pone otra por su cuenta, se pausa igual.
 
 ## Cómo funciona
 
-- El .asi abre un WebSocket en `127.0.0.1:26541` (cambiable en `NFSMusicPlayer.ini`, sección `[Navegador]`)
-  y solo acepta conexiones de extensiones.
-- `sites/ytmusic.js` corre dentro de la página de YouTube Music y usa su reproductor interno
-  (`#movie_player`) y `navigator.mediaSession`. Es lo único que depende del diseño de la página.
-- `background.js` reenvía el estado de la pestaña al juego y los comandos del juego a la pestaña.
-
-Mensajes (JSON, uno por mensaje WebSocket):
-
-| De | Mensaje |
+| Archivo | Qué hace |
 |---|---|
-| extensión → juego | `{"type":"hello","browser":"chrome.exe","version":"0.1.0"}` |
-| extensión → juego | `{"type":"state","tabOpen":true,"playing":true,"title":"…","artist":"…","album":"…","id":"<videoId>"}` |
-| extensión → juego | `{"type":"playlist","tracks":[{"id":"…","title":"…","artist":"…"}]}` |
-| juego → extensión | `{"cmd":"play"}`, `{"cmd":"pause"}`, `{"cmd":"next"}`, `{"cmd":"playTrack","id":"<videoId>"}` |
+| `lib/links.js` | Detecta la plataforma y el id de la playlist a partir del enlace. |
+| `background.js` | Service worker: WebSocket con el juego (`docs/PROTOCOL.md`, v2), guarda las playlists en `chrome.storage`, reparte los comandos a la pestaña de cada servicio y pausa las demás. |
+| `bridge.js` | Puente entre la página y el service worker. |
+| `sites/common.js` | Base común: captura el token que usa la propia web, lee listas virtualizadas desplazándolas, detecta el final de la canción, volumen. |
+| `sites/spotify.js` | Lee con la Web API de Spotify y reproduce con Spotify Connect (el dispositivo "Web Player" de la pestaña). Si la API falla, usa la página (doble clic en la fila). |
+| `sites/tidal.js` | Lee con la API de TIDAL; reproduce con doble clic en la fila de la playlist. |
+| `sites/ytmusic.js`, `sites/ytmusic-parse.js` | Lee con InnerTube (la API interna de YouTube Music); reproduce con el reproductor interno. |
+
+Todo lo que depende del diseño de cada web está en `sites/<servicio>.js`: si una web cambia, solo hay que tocar ese archivo.
+
+## Pruebas
+
+```
+cd extension
+node --test test/                 # enlaces y lectura de YouTube Music
+cd test/e2e && npm install && node e2e.cjs   # extremo a extremo con webs simuladas (necesita Playwright)
+```

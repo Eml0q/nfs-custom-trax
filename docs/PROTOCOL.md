@@ -34,10 +34,16 @@ original.
 Todas las playlists que el usuario añadió en la extensión, completas (no solo lo visible en pantalla).
 ```json
 {"type":"library","playlists":[
-  {"service":"spotify","playlistId":"37i9dQZF1DX…","name":"Racing","url":"https://open.spotify.com/playlist/…",
+  {"service":"spotify","playlistId":"37i9dQZF1DX…","name":"Racing","contexts":["carreras","libre"],"url":"https://open.spotify.com/playlist/…",
    "tracks":[{"id":"4uLU6hMCjMI75M1A2tKUQC","title":"…","artist":"…","album":"…","durationMs":214000}]}
 ]}
 ```
+- `contexts`: dónde puede sonar la playlist, subconjunto de `"menus"`, `"carreras"`, `"libre"`, `"drift"`, `"drag"`
+  (lo elige el usuario en el popup; por defecto `["menus","carreras","libre"]`, drift y drag desactivados como en
+  el EA Trax original). Es la clasificación por defecto de sus canciones: la que el jugador ponga a una canción
+  en el juego tiene prioridad. Una canción que está en varias playlists suma los contextos de todas. Las canciones
+  sin clasificación propia siguen el valor de la playlist en cada `library` (si el usuario cambia las casillas, la
+  extensión vuelve a mandar `library`). `[]` = no suena nunca. Si falta el campo: `["menus","carreras","libre"]`.
 - Solo canciones que pertenecen de verdad a la playlist (nada de autoplay/radio/"sugerencias").
 - `durationMs` puede ser 0 si no se conoce.
 
@@ -49,6 +55,11 @@ Todas las playlists que el usuario añadió en la extensión, completas (no solo
 - `tabOpen:false` (sin más campos) si no hay ninguna pestaña de música.
 - `id` puede ir vacío si la página no lo expone; el juego entonces compara por `title`+`artist`.
 - `ended:true` cuando la canción terminó (o faltan menos de ~1 s). Es la señal para que el juego mande la siguiente.
+  Con la opción "Parar al final de cada canción" (activada por defecto) la extensión pausa la canción en su
+  último ~0,4 s y sigue mandando `ended:true`, para que el servicio no pase solo a otra (autoplay/automix).
+- Si el servicio cambia de canción por su cuenta (sin `playTrack`), la extensión la pausa y manda su `state`
+  con `ended:true`: el juego elige la siguiente.
+- `inLibrary` (opcional): `true` si la canción que suena está en alguna playlist de `library`.
 
 ### `result` (respuesta a un comando)
 ```json
@@ -75,7 +86,8 @@ El juego lo copia a `NFSMusicPlayer.log`.
 ## Reglas para cada sitio (`extension/sites/*.js`)
 
 - Detectar la plataforma solo con el enlace: `open.spotify.com/playlist/…` → spotify,
-  `music.youtube.com/playlist?list=…` → ytmusic, `tidal.com/…/playlist/…` o `listen.tidal.com/playlist/…` → tidal.
+  `music.youtube.com/playlist?list=…` → ytmusic, `tidal.com/…/playlist/…` o `listen.tidal.com/playlist/…` → tidal
+  (el reproductor web de TIDAL puede estar en listen.tidal.com o en tidal.com).
 - Leer la playlist entera desplazando la lista (están virtualizadas) y guardarla en `chrome.storage`
   para no tener que releerla cada vez.
 - `playTrack` debe empezar la canción pedida sin que el usuario haga clic (el usuario pulsa play una vez al
