@@ -11,7 +11,7 @@ button { margin-top: 6px; width: 100%; padding: 7px; border: 0; border-radius: 4
 .hint { color: #9aa3ad; font-size: 12px; line-height: 1.35; }
 .error { color: #ff7a6b; font-size: 12px; min-height: 1em; }
 details { margin-top: 6px; color: #9aa3ad; }
-body { width: 360px; }
+body { width: 410px; }
 h2 { font-size: 13px; margin: 14px 0 6px; color: #f5a623; text-transform: uppercase; letter-spacing: .5px; }
 ul { list-style: none; margin: 0; padding: 0; }
 li { display: flex; align-items: center; gap: 6px; padding: 5px 0; border-bottom: 1px solid #262a31; }
