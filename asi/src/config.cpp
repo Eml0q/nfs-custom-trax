@@ -24,7 +24,7 @@ const char* kDefaultIni =
     "\r\n"
     "[Reproduccion]\r\n"
     "Aleatorio=1           ; 1 = orden aleatorio, 0 = orden de la playlist\r\n"
-    "CancionesNuevas=todas ; donde suenan las canciones nuevas: todas, nunca o lista (menus,carreras,drift,drag,libre)\r\n"
+    "CancionesNuevas=menus,carreras,libre ; si la extension no indica contextos: todas, nunca o lista (menus,carreras,drift,drag,libre)\r\n"
     "PausarConElJuego=1    ; pausar la musica en la pausa del juego, cargas y videos\r\n"
     "Interrupciones=bajar  ; dialogos de carrera, tiendas y mensajes: bajar (volumen) o pausar\r\n"
     "VolumenInterrupciones=25 ; volumen en % durante las interrupciones\r\n"
@@ -91,7 +91,7 @@ void load() {
   g_settings.shuffle = readInt(L"Aleatorio", 1) != 0;
   {
     library::Contexts c;
-    if (library::parseContexts(text::toUtf8(readStr(L"Reproduccion", L"CancionesNuevas", L"todas")), c))
+    if (library::parseContexts(text::toUtf8(readStr(L"Reproduccion", L"CancionesNuevas", L"menus,carreras,libre")), c))
       g_settings.defaultContexts = c;
   }
   g_settings.pauseWithGame = readInt(L"PausarConElJuego", 1) != 0;

@@ -14,7 +14,10 @@ struct Settings {
   float duckLevel = 0.25f;        // volumen durante diálogos (0..1)
   bool eaTraxFallback = true;     // sin extensión conectada suena el EA Trax original
   bool shuffle = true;            // orden aleatorio (si no, el orden de la playlist)
-  library::Contexts defaultContexts = library::kAll;  // dónde suenan las canciones nuevas
+  // Dónde suenan las canciones de una playlist si la extensión no dice nada: menús, carreras y mundo libre
+  // (drift y drag apagados, como el EA Trax original).
+  library::Contexts defaultContexts = library::bit(library::Mode::Menus) | library::bit(library::Mode::Race) |
+                                      library::bit(library::Mode::FreeRoam);
   bool browser = true;
   int port = 26541;
 };

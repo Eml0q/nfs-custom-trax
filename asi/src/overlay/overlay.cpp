@@ -3,6 +3,8 @@
 #include <windows.h>
 #include <d3d9.h>
 #include <atomic>
+#include <set>
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -28,6 +30,7 @@ HWND g_hwnd = nullptr;
 WNDPROC g_origWndProc = nullptr;
 char g_filter[128] = {};
 bool g_changeAll = false;
+std::set<std::string> g_selected;  // canciones marcadas para cambiarlas juntas
 
 // Colores al estilo de la interfaz de UG2.
 const ImVec4 kGreen(0.71f, 0.94f, 0.35f, 1.0f);
@@ -186,38 +189,102 @@ void drawWindow() {
   ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
   ImGui::InputTextWithHint("##filtro", "Buscar artista o cancion", g_filter, sizeof(g_filter));
   ImGui::TextDisabled("Las playlists se agregan desde la extension. Marca donde puede sonar cada cancion.");
-  if (ImGui::SmallButton("Cambiar todas las canciones a...") && !songs.empty()) g_changeAll = true;
+  if (ImGui::SmallButton("Agregar todas a Carreras y Modo libre") && !songs.empty()) g_changeAll = true;
   ImGui::SameLine();
   if (ImGui::SmallButton("Releer playlists")) browser::refresh();
 
-  if (ImGui::BeginTable("trax", 4,
+  std::string filter = g_filter;
+  std::vector<const library::Song*> visible;
+  for (const auto& e : songs)
+    if (matches(e, filter)) visible.push_back(&e);
+  // Quitar de la selección las que ya no están.
+  for (auto it = g_selected.begin(); it != g_selected.end();) {
+    bool found = std::any_of(songs.begin(), songs.end(), [&](const library::Song& e) { return e.key == *it; });
+    it = found ? std::next(it) : g_selected.erase(it);
+  }
+
+  // Barra para las seleccionadas: cada botón pone o quita ese contexto a todas.
+  if (!g_selected.empty()) {
+    std::vector<std::string> keys(g_selected.begin(), g_selected.end());
+    library::Contexts all = library::kAll, any = 0;
+    for (const auto& e : songs)
+      if (g_selected.count(e.key)) {
+        all &= e.contexts;
+        any |= e.contexts;
+      }
+    ImGui::TextColored(kGreen, "%d SELECCIONADAS:", (int)keys.size());
+    static const char* labels[] = {"Menus", "Carreras", "Drift", "Drag", "Libre"};
+    for (int i = 0; i < library::kModeCount; ++i) {
+      ImGui::SameLine(0, i ? 3.0f : -1.0f);
+      library::Contexts b = library::Contexts(1u << i);
+      bool on = (all & b) != 0, partial = !on && (any & b);
+      if (on || partial) {
+        ImGui::PushStyleColor(ImGuiCol_Button, on ? kGreen : kGreenDim);
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0, 0, 0, 1));
+      }
+      ImGui::PushID(i);
+      if (ImGui::SmallButton(labels[i])) library::changeContexts(keys, on ? 0 : b, on ? b : 0);
+      ImGui::PopID();
+      if (on || partial) ImGui::PopStyleColor(2);
+    }
+    ImGui::SameLine();
+    if (ImGui::SmallButton("Como su playlist")) library::resetToPlaylist(keys);
+    ImGui::SameLine();
+    if (ImGui::SmallButton("Quitar seleccion")) g_selected.clear();
+  }
+
+  if (ImGui::BeginTable("trax", 5,
                         ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_BordersInnerH |
                             ImGuiTableFlags_SizingStretchProp,
                         ImVec2(0, ImGui::GetContentRegionAvail().y))) {
     ImGui::TableSetupScrollFreeze(0, 1);
+    ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed);
     ImGui::TableSetupColumn("Artista", ImGuiTableColumnFlags_WidthStretch, 1.0f);
     ImGui::TableSetupColumn("Cancion", ImGuiTableColumnFlags_WidthStretch, 1.3f);
     ImGui::TableSetupColumn("Donde suena", ImGuiTableColumnFlags_WidthFixed);
     ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed);
-    ImGui::TableHeadersRow();
-    std::string filter = g_filter;
-    int row = 0;
-    for (const auto& e : songs) {
-      if (!matches(e, filter)) continue;
-      ImGui::PushID(row++);
-      ImGui::TableNextRow();
+    // Cabecera: casilla para marcar o desmarcar todas las visibles.
+    ImGui::TableNextRow(ImGuiTableRowFlags_Headers);
+    ImGui::TableNextColumn();
+    bool allSel = !visible.empty() && std::all_of(visible.begin(), visible.end(),
+                                                  [](const library::Song* e) { return g_selected.count(e->key) > 0; });
+    if (ImGui::Checkbox("##todas", &allSel)) {
+      for (const auto* e : visible)
+        if (allSel) g_selected.insert(e->key);
+        else g_selected.erase(e->key);
+    }
+    const char* headers[] = {"Artista", "Cancion", "Donde suena", ""};
+    for (const char* h : headers) {
       ImGui::TableNextColumn();
-      ImGui::TextUnformatted(utf8(e.artist).c_str());
-      ImGui::TableNextColumn();
-      ImGui::TextUnformatted(utf8(e.title).c_str());
-      if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", serviceName(e.service));
-      ImGui::TableNextColumn();
-      library::Contexts chosen;
-      if (contextButtons("ctx", e.contexts, chosen)) library::setContexts(e.key, chosen);
-      ImGui::TableNextColumn();
-      if (ImGui::SmallButton(">")) player::playSong(e.key);
-      if (ImGui::IsItemHovered()) ImGui::SetTooltip("Reproducir ahora");
-      ImGui::PopID();
+      ImGui::TableHeader(h);
+    }
+    ImGuiListClipper clipper;
+    clipper.Begin((int)visible.size());
+    while (clipper.Step()) {
+      for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row) {
+        const library::Song& e = *visible[row];
+        ImGui::PushID(row);
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        bool sel = g_selected.count(e.key) > 0;
+        if (ImGui::Checkbox("##sel", &sel)) {
+          if (sel) g_selected.insert(e.key);
+          else g_selected.erase(e.key);
+        }
+        ImGui::TableNextColumn();
+        ImGui::TextUnformatted(utf8(e.artist).c_str());
+        ImGui::TableNextColumn();
+        ImGui::TextUnformatted(utf8(e.title).c_str());
+        if (ImGui::IsItemHovered())
+          ImGui::SetTooltip("%s%s", serviceName(e.service), e.custom ? " - clasificada a mano" : " - como su playlist");
+        ImGui::TableNextColumn();
+        library::Contexts chosen;
+        if (contextButtons("ctx", e.contexts, chosen)) library::setContexts(e.key, chosen);
+        ImGui::TableNextColumn();
+        if (ImGui::SmallButton(">")) player::playSong(e.key);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Reproducir ahora");
+        ImGui::PopID();
+      }
     }
     ImGui::EndTable();
   }
@@ -250,24 +317,17 @@ bool wideButton(const char* label, float frac) {
 
 void drawChangeAllDialog() {
   if (!g_changeAll) return;
-  if (beginDialog("##cambiar_todas", 0.45f)) {
+  if (beginDialog("##agregar_todas", 0.45f)) {
     // X para cancelar, arriba a la derecha.
     float x = ImGui::GetWindowContentRegionMax().x - ImGui::CalcTextSize("X").x - ImGui::GetStyle().FramePadding.x * 2;
     ImGui::SetCursorPosX(x);
     if (ImGui::SmallButton("X")) g_changeAll = false;
-    centeredText("Cambiar todas las canciones a...");
+    centeredText("Agregar todas las canciones a Carreras y Modo libre?\n\n"
+                 "Se suman a lo que ya tenga cada cancion (no se quita nada).");
     ImGui::Dummy(ImVec2(0, 8));
-    using library::bit;
-    using library::Mode;
-    static const library::Contexts values[] = {
-        library::Contexts(bit(Mode::Race) | bit(Mode::Drift) | bit(Mode::Drag) | bit(Mode::FreeRoam)),
-        bit(Mode::Menus), library::kAll, library::kNever};
-    static const char* labels[] = {"Carrera (todas las carreras y mundo libre)", "Menu", "Ambas", "Ninguno"};
-    for (int i = 0; i < 4; ++i) {
-      if (wideButton(labels[i], 1.0f)) {
-        library::setAll(values[i]);
-        g_changeAll = false;
-      }
+    if (wideButton("Agregar", 1.0f)) {
+      library::addToAll(library::bit(library::Mode::Race) | library::bit(library::Mode::FreeRoam));
+      g_changeAll = false;
     }
   }
   ImGui::End();

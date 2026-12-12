@@ -6,7 +6,8 @@
 
 // Biblioteca Custom Trax: las canciones de las playlists que manda la extensión y dónde puede sonar cada una.
 // Se guarda en NFSMusicPlayer_canciones.txt junto al .asi:
-//   contextos<TAB>servicio:id<TAB>artista<TAB>titulo
+//   contextos<TAB>servicio:id<TAB>artista<TAB>titulo[<TAB>propia]
+// "propia" = clasificada a mano en el juego; si no, la canción usa los contextos de su playlist.
 // contextos = lista separada por comas de: menus, carreras, drift, drag, libre   (o "nunca").
 namespace nmp::library {
 // Dónde está el jugador. Cada uno es un bit de Contexts.
@@ -29,17 +30,26 @@ struct Song {
   Contexts contexts = kAll;
   bool inPlaylist = false;  // está en alguna playlist que la extensión mandó en esta sesión
   int order = 0;            // posición en las playlists (para el orden no aleatorio)
+  bool custom = false;      // el jugador la clasificó en el juego (si no, sigue a su playlist)
+  Contexts playlistContexts = kAll;  // lo que dicen sus playlists (para mandar o no en la extensión)
 };
 
 void load();
-// Sustituye las canciones disponibles por las de la extensión (mensaje "library").
-// Conserva la clasificación de las que ya existían (también las antiguas guardadas por artista+título).
+// Sustituye las canciones disponibles por las de la extensión (mensaje "library"). Cada Song trae en
+// playlistContexts los contextos de su playlist. Las clasificadas a mano conservan su clasificación.
 void setPlaylists(std::vector<Song> songs);
 // Canción de la biblioteca que corresponde a lo que suena (por id, o por artista+título).
 bool find(const TrackInfo& t, Song& out);
 bool allowed(Contexts c, Mode mode);
 void setContexts(const std::string& key, Contexts c);
-void setAll(Contexts c);
+// Igual para varias canciones a la vez.
+void setContexts(const std::vector<std::string>& keys, Contexts c);
+// A cada canción de `keys` le pone los contextos `add` y le quita los `remove`.
+void changeContexts(const std::vector<std::string>& keys, Contexts add, Contexts remove);
+// Añade estos contextos a todas las canciones (sin quitar los que ya tengan).
+void addToAll(Contexts c);
+// Vuelven a seguir los contextos de su playlist.
+void resetToPlaylist(const std::vector<std::string>& keys);
 // Copia de las canciones de las playlists actuales, ordenadas por artista y título.
 std::vector<Song> snapshot();
 size_t availableCount();
