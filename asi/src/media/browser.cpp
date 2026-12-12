@@ -11,15 +11,14 @@
 #include <algorithm>
 #include <cstring>
 #include <atomic>
-#include <deque>
 #include <mutex>
-#include <random>
-#include <unordered_map>
+#include <vector>
 
 #include <nlohmann/json.hpp>
 
 #include "config.h"
 #include "log.h"
+#include "library.h"
 #include "text.h"
 
 using json = nlohmann::json;
@@ -34,11 +33,8 @@ SOCKET g_client = INVALID_SOCKET;
 bool g_tabOpen = false;
 DWORD g_lastState = 0;
 TrackInfo g_track;
-std::string g_trackId;
 std::uint32_t g_seq = 0;
-std::vector<Item> g_playlist;
-std::unordered_map<std::string, TrackInfo> g_seenById;  // nombres tal como los informa el reproductor
-std::deque<std::string> g_recent;                       // últimas canciones elegidas, para no repetir
+std::string g_failedId;
 std::string g_browserExe = "chrome.exe";
 
 std::mutex g_sendMutex;
@@ -209,6 +205,44 @@ void sendJson(const json& j) {
   if (s != INVALID_SOCKET) sendFrame(s, 0x1, j.dump());
 }
 
+std::vector<library::Song> parseLibrary(const json& j) {
+  std::vector<library::Song> songs;
+  auto pls = j.find("playlists");
+  if (pls == j.end() || !pls->is_array()) return songs;
+  for (const auto& pl : *pls) {
+    if (!pl.is_object()) continue;
+    std::string service = str(pl, "service"), playlistId = str(pl, "playlistId");
+    auto tracks = pl.find("tracks");
+    if (service.empty() || tracks == pl.end() || !tracks->is_array()) continue;
+    int n = 0;
+    for (const auto& t : *tracks) {
+      if (!t.is_object()) continue;
+      library::Song s;
+      s.service = service;
+      s.playlistId = playlistId;
+      s.id = str(t, "id");
+      s.title = fromUtf8(str(t, "title"));
+      s.artist = fromUtf8(str(t, "artist"));
+      s.album = fromUtf8(str(t, "album"));
+      if (s.id.empty() || s.title.empty()) continue;
+      songs.push_back(std::move(s));
+      ++n;
+    }
+    log::write("Navegador: playlist " + service + " \"" + str(pl, "name") + "\" con " + std::to_string(n) + " canciones.");
+  }
+  return songs;
+}
+
+int intValue(const json& j, const char* key) {
+  auto it = j.find(key);
+  return (it != j.end() && it->is_number()) ? it->get<int>() : 0;
+}
+
+bool boolValue(const json& j, const char* key) {
+  auto it = j.find(key);
+  return it != j.end() && it->is_boolean() && it->get<bool>();
+}
+
 void onMessage(const std::string& text) {
   json j = json::parse(text, nullptr, false);
   if (!j.is_object()) return;
@@ -217,51 +251,44 @@ void onMessage(const std::string& text) {
   if (type == "hello") {
     std::lock_guard lock(g_mutex);
     if (auto exe = str(j, "browser"); !exe.empty()) g_browserExe = exe;
-    log::write("Navegador: " + g_browserExe + ", extension " + str(j, "version"));
+    log::write("Navegador: " + g_browserExe + ", extension " + str(j, "version") + ", protocolo " +
+               std::to_string(intValue(j, "protocol")));
+    if (intValue(j, "protocol") < 2) log::write("Navegador: la extension es antigua (se necesita protocolo 2).");
+  } else if (type == "library") {
+    library::setPlaylists(parseLibrary(j));
   } else if (type == "state") {
     TrackInfo t;
+    t.service = str(j, "service");
+    t.playlistId = str(j, "playlistId");
+    t.id = str(j, "id");
     t.title = fromUtf8(str(j, "title"));
     t.artist = fromUtf8(str(j, "artist"));
     t.album = fromUtf8(str(j, "album"));
-    t.playing = j.value("playing", false);
-    std::string id = str(j, "id");
-    bool changed = false;
+    t.playing = boolValue(j, "playing");
+    t.ended = boolValue(j, "ended");
+    t.positionMs = intValue(j, "positionMs");
+    t.durationMs = intValue(j, "durationMs");
+    bool changed;
     {
       std::lock_guard lock(g_mutex);
-      t.appId = fromUtf8(g_browserExe);
-      g_tabOpen = j.value("tabOpen", false);
+      g_tabOpen = boolValue(j, "tabOpen");
       g_lastState = GetTickCount();
-      changed = !t.empty() && !t.sameSong(g_track);
-      if (changed) ++g_seq;
-      if (!id.empty() && !t.empty()) g_seenById[id] = t;
+      changed = t.id != g_track.id || t.title != g_track.title;
       g_track = t;
-      g_trackId = id;
+      ++g_seq;
     }
-    if (changed) {
-      library::remember(t);
-      log::write("Cancion (navegador): " + text::toUtf8(t.artist) + " - " + text::toUtf8(t.title));
-    }
-  } else if (type == "playlist") {
-    std::vector<Item> items;
-    if (auto it = j.find("tracks"); it != j.end() && it->is_array()) {
-      for (const auto& e : *it) {
-        if (!e.is_object()) continue;
-        Item item{str(e, "id"), fromUtf8(str(e, "artist")), fromUtf8(str(e, "title"))};
-        if (!item.id.empty() && !item.title.empty()) items.push_back(std::move(item));
+    if (changed && !t.empty())
+      log::write("Navegador: suena " + t.service + ":" + t.id + " " + text::toUtf8(t.artist) + " - " +
+                 text::toUtf8(t.title));
+  } else if (type == "result") {
+    if (!boolValue(j, "ok")) {
+      log::write("Navegador: fallo '" + str(j, "cmd") + "': " + str(j, "error"));
+      if (str(j, "cmd") == "playTrack") {
+        std::lock_guard lock(g_mutex);
+        g_failedId = str(j, "id");
+        if (g_failedId.empty()) g_failedId = "?";
       }
     }
-    size_t count = items.size();
-    for (const auto& item : items) {
-      TrackInfo t;
-      t.artist = item.artist;
-      t.title = item.title;
-      library::remember(t);  // aparecen en Custom Trax sin tener que explorar la playlist
-    }
-    {
-      std::lock_guard lock(g_mutex);
-      g_playlist = std::move(items);
-    }
-    log::write("Navegador: playlist con " + std::to_string(count) + " canciones.");
   } else if (type == "log") {
     log::write("Extension: " + str(j, "text"));
   }
@@ -281,6 +308,7 @@ void serveClient(SOCKET s) {
   if (g_client == s) {
     g_client = INVALID_SOCKET;
     g_tabOpen = false;
+    g_track = TrackInfo{};
     log::write("Navegador: extension desconectada.");
   }
   closesocket(s);
@@ -329,67 +357,48 @@ DWORD WINAPI listenThread(LPVOID param) {
 }  // namespace
 
 void start() {
-  auto ini = config::modDir() / L"NFSMusicPlayer.ini";
-  if (GetPrivateProfileIntW(L"Navegador", L"Extension", 1, ini.c_str()) == 0) {
+  if (!config::get().browser) {
     log::write("Navegador: desactivado en NFSMusicPlayer.ini.");
     return;
   }
-  int port = (int)GetPrivateProfileIntW(L"Navegador", L"Puerto", kDefaultPort, ini.c_str());
+  int port = config::get().port > 0 ? config::get().port : kDefaultPort;
   if (HANDLE h = CreateThread(nullptr, 0, listenThread, (LPVOID)(INT_PTR)port, 0, nullptr)) CloseHandle(h);
 }
 
-bool active() {
+bool connected() {
+  std::lock_guard lock(g_mutex);
+  return g_client != INVALID_SOCKET;
+}
+
+bool tabOpen() {
   std::lock_guard lock(g_mutex);
   return g_client != INVALID_SOCKET && g_tabOpen && GetTickCount() - g_lastState < kStateTimeoutMs;
 }
 
 std::uint32_t current(TrackInfo& out) {
   std::lock_guard lock(g_mutex);
-  out = g_track;
+  if (g_client == INVALID_SOCKET || !g_tabOpen || GetTickCount() - g_lastState >= kStateTimeoutMs) out = TrackInfo{};
+  else out = g_track;
   return g_seq;
 }
 
-std::vector<Item> playlist() {
+std::wstring browserExe() {
   std::lock_guard lock(g_mutex);
-  return g_playlist;
+  return fromUtf8(g_browserExe);
 }
 
-void play() { sendJson({{"cmd", "play"}}); }
-void pause() { sendJson({{"cmd", "pause"}}); }
-void next() { sendJson({{"cmd", "next"}}); }
-
-bool playAllowed(library::Mode mode) {
-  std::vector<Item> candidates;
-  {
-    std::lock_guard lock(g_mutex);
-    for (const auto& item : g_playlist) {
-      if (item.id == g_trackId) continue;
-      TrackInfo t;
-      // Si ya sonó, usar el nombre tal como lo informó el reproductor (es el que se clasificó).
-      if (auto it = g_seenById.find(item.id); it != g_seenById.end()) t = it->second;
-      else {
-        t.artist = item.artist;
-        t.title = item.title;
-      }
-      if (library::allowed(library::get(t), mode)) candidates.push_back(item);
-    }
-    if (candidates.empty()) return false;
-    // Evitar repetir las últimas elegidas mientras haya otras.
-    std::vector<Item> fresh;
-    for (const auto& c : candidates)
-      if (std::find(g_recent.begin(), g_recent.end(), c.id) == g_recent.end()) fresh.push_back(c);
-    if (!fresh.empty()) candidates.swap(fresh);
-  }
-  static std::mt19937 rng{GetTickCount()};
-  const Item& pick = candidates[std::uniform_int_distribution<size_t>(0, candidates.size() - 1)(rng)];
-  {
-    std::lock_guard lock(g_mutex);
-    g_recent.push_back(pick.id);
-    size_t keep = std::max<size_t>(1, std::min<size_t>(10, g_playlist.size() / 2));
-    while (g_recent.size() > keep) g_recent.pop_front();
-  }
-  log::write("Navegador: reproducir directamente " + text::toUtf8(pick.artist) + " - " + text::toUtf8(pick.title));
-  sendJson({{"cmd", "playTrack"}, {"id", pick.id}});
+bool takeFailedTrack(std::string& id) {
+  std::lock_guard lock(g_mutex);
+  if (g_failedId.empty()) return false;
+  id.swap(g_failedId);
+  g_failedId.clear();
   return true;
 }
+
+void playTrack(const std::string& service, const std::string& playlistId, const std::string& id) {
+  sendJson({{"cmd", "playTrack"}, {"service", service}, {"playlistId", playlistId}, {"id", id}});
+}
+void play() { sendJson({{"cmd", "play"}}); }
+void pause() { sendJson({{"cmd", "pause"}}); }
+void refresh() { sendJson({{"cmd", "refresh"}}); }
 }  // namespace nmp::browser

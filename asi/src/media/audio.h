@@ -2,7 +2,7 @@
 #include <string>
 
 // Controla el audio de la app que reproduce la música (mezclador de volumen de Windows).
-// Llamar siempre desde un hilo con COM iniciado (el del director o el del explorador).
+// Llamar siempre desde un hilo con COM iniciado (el de la cola de música).
 namespace nmp::audio {
 // Silencia o devuelve el sonido. Si no encuentra la app, silencia todo menos el juego.
 void setAppMuted(const std::wstring& appId, bool muted);

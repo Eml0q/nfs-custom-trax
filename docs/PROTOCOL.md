@@ -52,8 +52,10 @@ Todas las playlists que el usuario añadió en la extensión, completas (no solo
 
 ### `result` (respuesta a un comando)
 ```json
-{"type":"result","cmd":"playTrack","ok":false,"error":"no encuentro la canción en la playlist"}
+{"type":"result","cmd":"playTrack","id":"4uLU6h…","ok":false,"error":"no encuentro la canción en la playlist"}
 ```
+Para `playTrack`, incluir el `id` pedido. Si falla, el juego marca esa canción como no reproducible
+durante la sesión y elige otra. Si en ~8 s no llega un `state` con esa canción sonando, también la da por fallida.
 
 ### `log`
 ```json

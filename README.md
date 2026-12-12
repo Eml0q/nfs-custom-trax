@@ -1,32 +1,35 @@
 # NFS Music Player
 
 Mod para **Need for Speed Underground 1, Underground 2, Most Wanted y Carbon** que reproduce música de
-**Spotify** y **YouTube Music** (y más adelante **Tidal**), dirigida por el propio juego:
+**Spotify**, **YouTube Music** y **TIDAL**, dirigida por el propio juego:
 
-- Una playlist para los **menús** y otra para las **carreras**, como el EA Trax original.
-- El juego cambia de playlist solo al entrar o salir de una carrera.
+- Tú decides dónde suena cada canción: menús, carreras normales, drift, drag o mundo libre.
+- El juego elige la canción según dónde estás. Si no hay ninguna para ese momento, no suena nada.
 - La canción que suena se muestra en pantalla como si fuera del juego.
+- Sin la extensión del navegador suena el EA Trax original.
 
 > Estado: **en desarrollo**. Funciona en NFS Underground 2 v1.2 (Windows 10/11).
 
 ## Uso
 1. Instala [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader) y copia `NFSMusicPlayer.asi` a `scripts/`.
-2. Pon música en cualquier app (Spotify, Tidal, YouTube Music, tu reproductor…) y abre el juego.
-   No hace falta iniciar sesión: el mod usa los controles multimedia de Windows.
-3. Teclas (configurables en `scripts/NFSMusicPlayer.ini`):
+2. Instala la extensión **NFS Custom Trax** (carpeta `extension/`, Chrome o Edge) y pega el enlace de tus
+   playlists. La plataforma se detecta sola por el enlace. Deja abierta la pestaña de música (pulsa play una vez).
+3. Abre el juego. En **Opciones → CUSTOM TRAX** (o F10) marcas dónde suena cada canción.
+4. Teclas (configurables en `scripts/NFSMusicPlayer.ini`):
 
 | Tecla | Acción |
 |---|---|
-| F5 / F6 / F7 / F8 | La canción actual suena en menús / carreras / ambos / nunca |
-| F9 | Siguiente canción |
-| F10 | Menú **Custom Trax** (lista de canciones escuchadas y su clasificación) |
+| F5 / F6 / F7 / F8 | La canción actual suena solo en menús / solo en carreras / en todas partes / nunca |
+| F9 | Otra canción |
+| F10 | Menú **Custom Trax** |
 
-Al entrar a una carrera o volver al menú, el mod salta las canciones que no tocan.
 La clasificación se guarda en `scripts/NFSMusicPlayer_canciones.txt`.
 
 ## Cómo funciona
-- `asi/` — plugin C++ que se carga dentro del juego: detecta el estado, lee y controla la música con los controles multimedia de Windows y la muestra con el aviso del juego.
-- `companion/` — reservado para una futura app opcional (modo avanzado con APIs).
+- `asi/` — plugin C++ que se carga dentro del juego: detecta el estado y el tipo de carrera, lleva la cola
+  de canciones, silencia el EA Trax y muestra la canción con el aviso del juego.
+- `extension/` — extensión del navegador: lee tus playlists y reproduce la canción que pide el juego
+  (WebSocket en `127.0.0.1:26541`).
 
 Más detalle en [docs/PLAN.md](docs/PLAN.md), [docs/PROTOCOL.md](docs/PROTOCOL.md) e [docs/IDEAS.md](docs/IDEAS.md).
 

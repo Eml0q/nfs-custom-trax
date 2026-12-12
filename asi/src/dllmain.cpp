@@ -1,20 +1,20 @@
 // NFS Music Player - plugin ASI (cargado por Ultimate ASI Loader).
-// Lee la canción que suena en cualquier app (controles multimedia de Windows),
-// silencia el EA Trax y muestra la canción con el aviso original del juego.
+// El juego elige la música de tus playlists (Spotify, YouTube Music, TIDAL) a través de la extensión
+// del navegador NFS Custom Trax, silencia el EA Trax y muestra la canción con el aviso original del juego.
+// Sin extensión suena el EA Trax de siempre.
 #include <windows.h>
 #include <cwchar>
 #include "config.h"
-#include "director.h"
 #include "games/detect.h"
 #include "games/ug2.h"
 #include "library.h"
 #include "log.h"
 #include "media/browser.h"
-#include "media/smtc.h"
 #include "overlay/overlay.h"
+#include "player.h"
 
 namespace {
-constexpr const char* kModVersion = "0.7.0";
+constexpr const char* kModVersion = "0.8.0";
 bool g_hooksInstalled = false;
 
 bool exeIs(const wchar_t* name) {
@@ -47,9 +47,8 @@ DWORD WINAPI mainThread(LPVOID) {
   nmp::log::write("Version v1.2 confirmada. Ganchos instalados.");
   nmp::config::load();
   nmp::library::load();
-  nmp::smtc::start();
   nmp::browser::start();
-  nmp::director::start(&nmp::ug2::currentMode);
+  nmp::player::start(&nmp::ug2::currentMode);
   if (nmp::config::get().overlay) nmp::overlay::install();
   nmp::ug2::runStateMonitor();  // no retorna
   return 0;

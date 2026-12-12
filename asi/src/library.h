@@ -1,32 +1,50 @@
 #pragma once
+#include <cstdint>
 #include <string>
 #include <vector>
 #include "media/track.h"
 
-// Clasificación de canciones (como el EA Trax): dónde puede sonar cada una.
-// Se guarda en NFSMusicPlayer_canciones.txt junto al .asi, una línea por canción:
-//   categoria<TAB>artista<TAB>titulo
-// Las canciones que no están en el archivo cuentan como "ambos".
+// Biblioteca Custom Trax: las canciones de las playlists que manda la extensión y dónde puede sonar cada una.
+// Se guarda en NFSMusicPlayer_canciones.txt junto al .asi:
+//   contextos<TAB>servicio:id<TAB>artista<TAB>titulo
+// contextos = lista separada por comas de: menus, carreras, drift, drag, libre   (o "nunca").
 namespace nmp::library {
-enum class Category { Both = 0, Menus, Races, Never };
-enum class Mode { Menus, Race, Other };
+// Dónde está el jugador. Cada uno es un bit de Contexts.
+enum class Mode { Menus = 0, Race, Drift, Drag, FreeRoam, Other };
+constexpr int kModeCount = 5;  // sin contar Other
+using Contexts = std::uint8_t;
+constexpr Contexts kAll = 0x1F;
+constexpr Contexts kNever = 0;
+constexpr Contexts bit(Mode m) { return Contexts(1u << int(m)); }
 
-const char* toString(Category c);  // texto que se muestra en el juego
-void load();
-Category get(const TrackInfo& track);
-void set(const TrackInfo& track, Category c);  // guarda el archivo
-bool allowed(Category c, Mode mode);
+const char* modeName(Mode m);          // "Menus", "Carreras", ...
+std::string contextsText(Contexts c);  // "Menus, Carreras" / "Todas" / "Nunca" (para el juego)
+// "todas", "nunca", "menus,drift", ... (también las categorías antiguas menus/carreras/ambos).
+bool parseContexts(const std::string& s, Contexts& out);
 
-struct Entry {
-  Category category;
-  std::wstring artist;
-  std::wstring title;
+struct Song {
+  std::string key;  // "servicio:id"
+  std::string service, playlistId, id;
+  std::wstring artist, title, album;
+  Contexts contexts = kAll;
+  bool inPlaylist = false;  // está en alguna playlist que la extensión mandó en esta sesión
+  int order = 0;            // posición en las playlists (para el orden no aleatorio)
 };
-// Apunta una canción escuchada (como "ambos") si aún no estaba, para que salga en Custom Trax.
-void remember(const TrackInfo& track);
-// Copia de todas las canciones conocidas, ordenadas por artista y título.
-std::vector<Entry> snapshot();
-void set(const std::wstring& artist, const std::wstring& title, Category c);
-// Cambia todas las canciones conocidas a la misma categoría.
-void setAll(Category c);
+
+void load();
+// Sustituye las canciones disponibles por las de la extensión (mensaje "library").
+// Conserva la clasificación de las que ya existían (también las antiguas guardadas por artista+título).
+void setPlaylists(std::vector<Song> songs);
+// Canción de la biblioteca que corresponde a lo que suena (por id, o por artista+título).
+bool find(const TrackInfo& t, Song& out);
+bool allowed(Contexts c, Mode mode);
+void setContexts(const std::string& key, Contexts c);
+void setAll(Contexts c);
+// Copia de las canciones de las playlists actuales, ordenadas por artista y título.
+std::vector<Song> snapshot();
+size_t availableCount();
+// Canciones de las playlists actuales que pueden sonar en `mode`, en el orden de las playlists.
+std::vector<Song> playable(Mode mode);
+// Aumenta cada vez que cambia la biblioteca (playlists o clasificación).
+unsigned revision();
 }  // namespace nmp::library

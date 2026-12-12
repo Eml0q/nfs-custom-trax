@@ -2,39 +2,39 @@
 #include <cstdio>
 #include <string>
 #include "log.h"
+#include "text.h"
 
 namespace nmp::config {
 namespace {
 HMODULE g_module = nullptr;
 Settings g_settings;
 
-const wchar_t* kKeyNames[kActionCount] = {L"Menus", L"Carreras", L"Ambos", L"Nunca", L"Siguiente", L"MenuCustomTrax"};
+const wchar_t* kKeyNames[kActionCount] = {L"Menus", L"Carreras", L"Todas", L"Nunca", L"Siguiente", L"MenuCustomTrax"};
 
 const char* kDefaultIni =
     "; NFS Music Player - configuracion\r\n"
     "; Teclas: nombre de tecla (F1-F12, A-Z, 0-9, NUMPAD0-NUMPAD9) o codigo virtual en hex (0x74).\r\n"
     "[Teclas]\r\n"
     "Menus=F5      ; la cancion actual solo suena en menus\r\n"
-    "Carreras=F6   ; solo suena en carreras\r\n"
-    "Ambos=F7      ; suena en ambos (por defecto para canciones sin clasificar)\r\n"
+    "Carreras=F6   ; solo suena en carreras (normales, drift, drag) y mundo libre\r\n"
+    "Todas=F7      ; suena en todas partes\r\n"
     "Nunca=F8      ; no suena nunca dentro del juego\r\n"
-    "Siguiente=F9  ; saltar a la siguiente cancion\r\n"
+    "Siguiente=F9  ; pasar a otra cancion\r\n"
     "MenuCustomTrax=F10 ; abrir/cerrar el menu Custom Trax\r\n"
     "\r\n"
     "[Reproduccion]\r\n"
-    "SaltoAutomatico=1     ; saltar las canciones que no tocan en menus/carreras\r\n"
-    "SilenciarAlSaltar=1   ; silenciar la app de musica mientras salta\r\n"
-    "MaxSaltosSeguidos=30\r\n"
+    "Aleatorio=1           ; 1 = orden aleatorio, 0 = orden de la playlist\r\n"
+    "CancionesNuevas=todas ; donde suenan las canciones nuevas: todas, nunca o lista (menus,carreras,drift,drag,libre)\r\n"
     "PausarConElJuego=1    ; pausar la musica en la pausa del juego, cargas y videos\r\n"
     "Interrupciones=bajar  ; dialogos de carrera, tiendas y mensajes: bajar (volumen) o pausar\r\n"
     "VolumenInterrupciones=25 ; volumen en % durante las interrupciones\r\n"
-    "EATraxSinReproductor=1   ; si no hay ninguna app de musica abierta, suena el EA Trax original\r\n"
+    "EATraxSinExtension=1  ; si la extension del navegador no esta conectada, suena el EA Trax original\r\n"
     "\r\n"
     "[Menu]\r\n"
     "CustomTrax=1          ; 0 desactiva el menu (por si choca con otro mod grafico)\r\n"
     "\r\n"
     "[Navegador]\r\n"
-    "Extension=1           ; aceptar la extension NFS Custom Trax del navegador (YouTube Music)\r\n"
+    "Extension=1           ; aceptar la extension NFS Custom Trax (Spotify, YouTube Music, TIDAL)\r\n"
     "Puerto=26541          ; debe coincidir con el de la extension\r\n";
 
 int parseKey(std::wstring s) {
@@ -80,25 +80,36 @@ void load() {
   auto readInt = [&](const wchar_t* key, int def) {
     return (int)GetPrivateProfileIntW(L"Reproduccion", key, def, ini.c_str());
   };
-  g_settings.autoSkip = readInt(L"SaltoAutomatico", 1) != 0;
-  g_settings.muteWhileSkipping = readInt(L"SilenciarAlSaltar", 1) != 0;
-  g_settings.maxSkips = readInt(L"MaxSaltosSeguidos", 30);
-  g_settings.pauseWithGame = readInt(L"PausarConElJuego", 1) != 0;
+  auto readStr = [&](const wchar_t* section, const wchar_t* key, const wchar_t* def) {
+    wchar_t buf[128]{};
+    GetPrivateProfileStringW(section, key, def, buf, 128, ini.c_str());
+    std::wstring v = buf;
+    if (auto p = v.find(L';'); p != std::wstring::npos) v.erase(p);
+    while (!v.empty() && iswspace(v.back())) v.pop_back();
+    return v;
+  };
+  g_settings.shuffle = readInt(L"Aleatorio", 1) != 0;
   {
-    wchar_t buf[32]{};
-    GetPrivateProfileStringW(L"Reproduccion", L"Interrupciones", L"bajar", buf, 32, ini.c_str());
-    g_settings.duckInterruptions = _wcsnicmp(buf, L"pausar", 6) != 0;
+    library::Contexts c;
+    if (library::parseContexts(text::toUtf8(readStr(L"Reproduccion", L"CancionesNuevas", L"todas")), c))
+      g_settings.defaultContexts = c;
   }
+  g_settings.pauseWithGame = readInt(L"PausarConElJuego", 1) != 0;
+  g_settings.duckInterruptions = _wcsnicmp(readStr(L"Reproduccion", L"Interrupciones", L"bajar").c_str(), L"pausar", 6) != 0;
   g_settings.duckLevel = readInt(L"VolumenInterrupciones", 25) / 100.0f;
-  g_settings.eaTraxFallback = readInt(L"EATraxSinReproductor", 1) != 0;
+  // EATraxSinReproductor es el nombre antiguo (v0.7).
+  g_settings.eaTraxFallback = readInt(L"EATraxSinExtension", readInt(L"EATraxSinReproductor", 1)) != 0;
   g_settings.overlay = GetPrivateProfileIntW(L"Menu", L"CustomTrax", 1, ini.c_str()) != 0;
-  log::write("Configuracion cargada (salto automatico " + std::string(g_settings.autoSkip ? "activado" : "desactivado") + ").");
+  g_settings.browser = GetPrivateProfileIntW(L"Navegador", L"Extension", 1, ini.c_str()) != 0;
+  g_settings.port = (int)GetPrivateProfileIntW(L"Navegador", L"Puerto", 26541, ini.c_str());
+  log::write("Configuracion cargada (canciones nuevas: " + library::contextsText(g_settings.defaultContexts) +
+             ", aleatorio " + (g_settings.shuffle ? "si" : "no") + ").");
 }
 
 const Settings& get() { return g_settings; }
 
 const char* actionName(Action a) {
-  static const char* names[] = {"Menus", "Carreras", "Ambos", "Nunca", "Siguiente", "MenuCustomTrax"};
+  static const char* names[] = {"Menus", "Carreras", "Todas", "Nunca", "Siguiente", "MenuCustomTrax"};
   return names[a];
 }
 }  // namespace nmp::config
