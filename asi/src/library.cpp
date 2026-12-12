@@ -37,14 +37,14 @@ std::string toFile(Contexts c) {
   return out;
 }
 
-bool fromFile(const std::string& in, Contexts& out) {
+bool fromFile(const std::string& in, Contexts& out, bool legacy = true) {
   std::string s;
   for (char ch : in)
     if (!isspace((unsigned char)ch)) s += (char)tolower((unsigned char)ch);
   // Formato antiguo (una palabra): menus / carreras / ambos / nunca.
   if (s == "ambos" || s == "todas") { out = kAll; return true; }
   if (s == "nunca") { out = kNever; return true; }
-  if (s == "carreras") { out = bit(Mode::Race) | bit(Mode::Drift) | bit(Mode::Drag) | bit(Mode::FreeRoam); return true; }
+  if (legacy && s == "carreras") { out = bit(Mode::Race) | bit(Mode::Drift) | bit(Mode::Drag) | bit(Mode::FreeRoam); return true; }
   Contexts c = 0;
   std::istringstream ss(s);
   std::string part;
@@ -70,10 +70,12 @@ void saveLocked() {
   ++g_revision;
   std::ofstream f(filePath(), std::ios::binary | std::ios::trunc);
   f << "# NFS Music Player - Custom Trax (UTF-8)\n"
-       "# contextos<TAB>servicio:id<TAB>artista<TAB>titulo\n"
+       "# contextos<TAB>servicio:id<TAB>artista<TAB>titulo[<TAB>propia]\n"
+       "# propia = clasificada a mano en el juego (si no, sigue los contextos de su playlist)\n"
        "# contextos: menus,carreras,drift,drag,libre  (separados por comas) o nunca\n";
   for (const auto& [key, s] : g_songs)
-    f << toFile(s.contexts) << '\t' << key << '\t' << text::toUtf8(s.artist) << '\t' << text::toUtf8(s.title) << '\n';
+    f << toFile(s.contexts) << '\t' << key << '\t' << text::toUtf8(s.artist) << '\t' << text::toUtf8(s.title)
+      << (s.custom ? "\tpropia" : "") << '\n';
   // Las antiguas que aún no se han encontrado en ninguna playlist se conservan.
   for (const auto& [name, c] : g_legacyByName) {
     auto sep = name.find(L'\x1f');
@@ -96,7 +98,7 @@ std::string contextsText(Contexts c) {
   return out;
 }
 
-bool parseContexts(const std::string& s, Contexts& out) { return fromFile(s, out); }
+bool parseContexts(const std::string& s, Contexts& out) { return fromFile(s, out, false); }
 unsigned revision() { return g_revision; }
 
 void load() {
@@ -115,7 +117,7 @@ void load() {
     Contexts c;
     if (cols.size() == 3 && fromFile(cols[0], c)) {  // formato v1: categoria, artista, titulo
       g_legacyByName[nameKey(fromUtf8(cols[1]), fromUtf8(cols[2]))] = c;
-    } else if (cols.size() >= 4 && fromFile(cols[0], c)) {
+    } else if (cols.size() >= 4 && fromFile(cols[0], c, false)) {
       if (cols[1] == "-") {
         g_legacyByName[nameKey(fromUtf8(cols[2]), fromUtf8(cols[3]))] = c;
         continue;
@@ -127,7 +129,8 @@ void load() {
       s.id = colon == std::string::npos ? "" : s.key.substr(colon + 1);
       s.artist = fromUtf8(cols[2]);
       s.title = fromUtf8(cols[3]);
-      s.contexts = c;
+      s.contexts = s.playlistContexts = c;
+      s.custom = cols.size() >= 5 && cols[4] == "propia";
       g_songs[s.key] = s;
     }
   }
@@ -143,17 +146,23 @@ void setPlaylists(std::vector<Song> songs) {
     if (s.id.empty() || s.title.empty()) continue;
     s.key = s.service + ":" + s.id;
     auto it = g_songs.find(s.key);
-    if (it != g_songs.end() && it->second.inPlaylist) continue;  // repetida en otra playlist: vale la primera
+    if (it != g_songs.end() && it->second.inPlaylist) {  // repetida en otra playlist: suma sus contextos
+      it->second.playlistContexts |= s.playlistContexts;
+      if (!it->second.custom) it->second.contexts = it->second.playlistContexts;
+      continue;
+    }
     s.order = order++;
     if (it != g_songs.end()) {
-      s.contexts = it->second.contexts;
+      s.custom = it->second.custom;
+      s.contexts = s.custom ? it->second.contexts : s.playlistContexts;
     } else {
       auto legacy = g_legacyByName.find(nameKey(s.artist, s.title));
-      if (legacy != g_legacyByName.end()) {
+      if (legacy != g_legacyByName.end()) {  // clasificada a mano en versiones antiguas
         s.contexts = legacy->second;
+        s.custom = true;
         g_legacyByName.erase(legacy);
       } else {
-        s.contexts = config::get().defaultContexts;
+        s.contexts = s.playlistContexts;
       }
       ++added;
     }
@@ -200,26 +209,59 @@ bool allowed(Contexts c, Mode mode) {
   return (c & bit(mode)) != 0;
 }
 
-void setContexts(const std::string& key, Contexts c) {
+void setContexts(const std::string& key, Contexts c) { setContexts(std::vector<std::string>{key}, c); }
+
+void setContexts(const std::vector<std::string>& keys, Contexts c) {
   std::lock_guard lock(g_mutex);
-  auto it = g_songs.find(key);
-  if (it == g_songs.end()) return;
-  it->second.contexts = c;
+  int n = 0;
+  for (const auto& key : keys) {
+    auto it = g_songs.find(key);
+    if (it == g_songs.end()) continue;
+    it->second.contexts = c;
+    it->second.custom = true;
+    if (++n == 1 && keys.size() == 1)
+      log::write("Clasificada (" + toFile(c) + "): " + text::toUtf8(it->second.artist) + " - " +
+                 text::toUtf8(it->second.title));
+  }
+  if (keys.size() > 1) log::write(std::to_string(n) + " canciones clasificadas como " + toFile(c));
   saveLocked();
-  log::write("Clasificada (" + toFile(c) + "): " + text::toUtf8(it->second.artist) + " - " +
-             text::toUtf8(it->second.title));
 }
 
-void setAll(Contexts c) {
+void changeContexts(const std::vector<std::string>& keys, Contexts add, Contexts remove) {
+  std::lock_guard lock(g_mutex);
+  for (const auto& key : keys) {
+    auto it = g_songs.find(key);
+    if (it == g_songs.end()) continue;
+    it->second.contexts = Contexts((it->second.contexts | add) & ~remove);
+    it->second.custom = true;
+  }
+  saveLocked();
+  log::write(std::to_string(keys.size()) + " canciones: +" + toFile(add) + " -" + toFile(remove));
+}
+
+void addToAll(Contexts c) {
   std::lock_guard lock(g_mutex);
   int n = 0;
   for (auto& [key, s] : g_songs)
-    if (s.inPlaylist) {
-      s.contexts = c;
+    if (s.inPlaylist && (s.contexts | c) != s.contexts) {
+      s.contexts |= c;
+      s.custom = true;
       ++n;
     }
   saveLocked();
-  log::write("Todas las canciones (" + std::to_string(n) + ") clasificadas como " + toFile(c));
+  log::write("Anadido " + toFile(c) + " a " + std::to_string(n) + " canciones.");
+}
+
+void resetToPlaylist(const std::vector<std::string>& keys) {
+  std::lock_guard lock(g_mutex);
+  for (const auto& key : keys) {
+    auto it = g_songs.find(key);
+    if (it == g_songs.end()) continue;
+    it->second.custom = false;
+    it->second.contexts = it->second.playlistContexts;
+  }
+  saveLocked();
+  log::write(std::to_string(keys.size()) + " canciones vuelven a seguir a su playlist.");
 }
 
 std::vector<Song> snapshot() {

@@ -214,6 +214,15 @@ std::vector<library::Song> parseLibrary(const json& j) {
     std::string service = str(pl, "service"), playlistId = str(pl, "playlistId");
     auto tracks = pl.find("tracks");
     if (service.empty() || tracks == pl.end() || !tracks->is_array()) continue;
+    // Contextos elegidos en la extensión para esta playlist (si no hay, los del .ini).
+    library::Contexts contexts = config::get().defaultContexts;
+    if (auto c = pl.find("contexts"); c != pl.end() && c->is_array()) {
+      std::string list;
+      for (const auto& e : *c)
+        if (e.is_string()) list += (list.empty() ? "" : ",") + e.get<std::string>();
+      library::Contexts parsed;
+      contexts = list.empty() ? library::kNever : library::parseContexts(list, parsed) ? parsed : contexts;
+    }
     int n = 0;
     for (const auto& t : *tracks) {
       if (!t.is_object()) continue;
@@ -224,11 +233,12 @@ std::vector<library::Song> parseLibrary(const json& j) {
       s.title = fromUtf8(str(t, "title"));
       s.artist = fromUtf8(str(t, "artist"));
       s.album = fromUtf8(str(t, "album"));
+      s.playlistContexts = contexts;
       if (s.id.empty() || s.title.empty()) continue;
       songs.push_back(std::move(s));
       ++n;
     }
-    log::write("Navegador: playlist " + service + " \"" + str(pl, "name") + "\" con " + std::to_string(n) + " canciones.");
+    log::write("Navegador: playlist " + service + " \"" + str(pl, "name") + "\" con " + std::to_string(n) + " canciones (" + library::contextsText(contexts) + ").");
   }
   return songs;
 }
