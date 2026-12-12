@@ -8,7 +8,8 @@
 // Si no hay ninguna canción para el estado actual, no suena nada.
 namespace nmp::player {
 using ModeFn = library::Mode (*)();
-enum class Hold { None, Pause, Duck };
+// Load = pantalla de carga: al terminar siempre empieza una canción nueva (que cada prueba arranque con una).
+enum class Hold { None, Pause, Duck, Load };
 
 void start(ModeFn modeFn);
 // Lo llama el juego en cada fotograma con lo que pide el estado actual.

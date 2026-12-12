@@ -177,46 +177,48 @@
   const play = () => clickControl(true);
   const pause = () => clickControl(false);
 
+  // Busca la fila de la canción en la playlist abierta. La lista es virtual (solo existen las filas visibles),
+  // así que se recorre llevando a la vista la última fila hasta que deja de aparecer ninguna nueva. No depende
+  // de saber qué elemento hace scroll (en tidal.com y en listen.tidal.com es distinto).
   async function findRow(id) {
     const first = await waitFor(() => rows()[0], 20000);
     if (!first) return null;
     const find = () => rows().find((r) => r.getAttribute("data-track-id") === String(id));
     let row = find();
     if (row) return row;
-    const scroller = N.scrollParent(first);
-    scroller.scrollTop = 0;
-    for (let i = 0; !row && i < 400; i++) {
-      const before = scroller.scrollTop;
-      scroller.scrollTop += scroller.clientHeight * 0.8;
-      await sleep(250);
-      row = find();
-      if (scroller.scrollTop === before) break;
+    const edgeId = (pick) => pick(rows())?.getAttribute("data-track-id") || "";
+    // Arriba del todo.
+    for (let i = 0, stable = 0; i < 200 && stable < 3; i++) {
+      const before = edgeId((r) => r[0]);
+      rows()[0]?.scrollIntoView({ block: "end" });
+      await sleep(150);
+      if ((row = find())) return row;
+      stable = edgeId((r) => r[0]) === before ? stable + 1 : 0;
     }
-    return row;
+    // Y hacia abajo.
+    for (let i = 0, stable = 0; i < 1500 && stable < 4; i++) {
+      const before = edgeId((r) => r[r.length - 1]);
+      rows()[rows().length - 1]?.scrollIntoView({ block: "start" });
+      await sleep(200);
+      if ((row = find())) return row;
+      stable = edgeId((r) => r[r.length - 1]) === before ? stable + 1 : 0;
+    }
+    return null;
   }
 
   async function playTrack(msg) {
     if (msg.playlistId) context = msg.playlistId;
     if (nowPlayingId() === String(msg.id)) return play();
     if (msg.playlistId) await goToPlaylist(msg);
-    let row = await findRow(msg.id);
-    if (!row) {
-      // No está en la playlist abierta: abrir la página de la canción y darle a play.
-      log(`la canción ${msg.id} no está en la página; abriendo la canción`);
-      history.pushState({}, "", playerPath("track", msg.id));
-      window.dispatchEvent(new PopStateEvent("popstate", { state: {} }));
-      const b = await waitFor(() => document.querySelector('main [data-test="play-button"], main button[data-test*="play"]'), 8000);
-      if (!b) throw new Error("no encuentro la canción en TIDAL");
-      return b.click();
-    }
+    const row = await findRow(msg.id);
+    // Siempre dentro de la playlist: abrir la canción suelta reproduce su álbum, no la canción.
+    if (!row) throw new Error(`no encuentro la canción ${msg.id} en la playlist`);
     row.scrollIntoView({ block: "center" });
     await sleep(200);
     N.dblclick(row);
-    await sleep(1500);
-    if (nowPlayingId() !== String(msg.id)) {
-      const b = row.querySelector('button[data-test*="play"], [data-test="play-button"]');
-      if (b) b.click();
-    }
+    if (await waitFor(() => nowPlayingId() === String(msg.id), 2500)) return;
+    const b = row.querySelector('button[data-test*="play"], [data-test="play-button"]');
+    if (b) b.click();
   }
 
   N.register({ service: "tidal", state, play, pause, playTrack, readPlaylist });

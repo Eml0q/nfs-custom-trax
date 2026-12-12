@@ -249,7 +249,7 @@
       artist: clean(s.artist),
       album: clean(s.album),
       playing: !!s.playing,
-      positionMs: Math.max(0, Math.round(s.positionMs || 0)),
+      positionMs: Math.max(0, Math.floor((s.positionMs || 0) / 1000) * 1000), // al segundo: menos mensajes
       durationMs: Math.max(0, Math.round(s.durationMs || 0)),
       ended,
     });
@@ -336,7 +336,7 @@
   window.NFSCT = {
     register(s) {
       site = s;
-      setInterval(tick, 1000);
+      setInterval(tick, 250); // rápido para parar justo al final de la canción
       const raw = sessionStorage.getItem(PENDING);
       if (raw) {
         sessionStorage.removeItem(PENDING);

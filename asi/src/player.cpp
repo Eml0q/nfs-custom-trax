@@ -36,6 +36,7 @@ const char* holdName(Hold h) {
   switch (h) {
     case Hold::Pause: return "pausa";
     case Hold::Duck: return "volumen bajo";
+    case Hold::Load: return "carga (pausa)";
     default: return "normal";
   }
 }
@@ -78,7 +79,15 @@ class Queue {
   library::Song pendingSong_;
   DWORD pendingSince_ = 0;
   int failures_ = 0;
+  bool gaveUp_ = false;
   std::set<std::string> failed_;  // canciones que la extensión no pudo reproducir en esta sesión
+
+  // Siguiente canción ya avisada a la extensión (setNext): la pone ella sola al terminar la actual.
+  library::Song next_;
+  std::string nextFor_;  // canción actual para la que se planificó
+  library::Mode nextMode_ = library::Mode::Other;
+  unsigned nextRevision_ = 0;
+  DWORD graceUntil_ = 0;  // esperando a que la extensión pase sola a la siguiente
 
   std::string currentKey_;  // canción nuestra que suena
   std::uint32_t lastSeq_ = 0;
@@ -88,6 +97,7 @@ class Queue {
   DWORD mutedSince_ = 0;
   bool wePaused_ = false;
   bool resumePending_ = false;
+  bool afterLoad_ = false;  // hubo pantalla de carga: al volver, canción nueva
   bool userPaused_ = false;
   bool wasPlaying_ = false;
   bool idle_ = false;  // no hay canciones para este estado: no suena nada
@@ -109,20 +119,35 @@ class Queue {
     unmuteAt_ = 0;
   }
 
+  void clearNext() {
+    if (!next_.key.empty()) browser::setNext("", "", "");
+    next_ = library::Song{};
+    nextFor_.clear();
+    graceUntil_ = 0;
+  }
+
   void reset() {
     unmute();
     if (applied_ == Hold::Duck) audio::setAppDucked(L"", -1.0f);
     applied_ = Hold::None;
     pending_ = false;
-    wePaused_ = resumePending_ = userPaused_ = idle_ = false;
+    wePaused_ = resumePending_ = userPaused_ = idle_ = afterLoad_ = gaveUp_ = false;
     failures_ = 0;
     currentKey_.clear();
+    clearNext();
     clearNow();
   }
 
-  // Elige la siguiente canción para `mode`. false si no hay ninguna.
-  bool choose(library::Mode mode, library::Song& out) {
-    {
+  void remember(const std::string& key, size_t total) {
+    recent_.push_back(key);
+    size_t keep = std::max<size_t>(1, std::min<size_t>(15, total / 2));
+    while (recent_.size() > keep) recent_.pop_front();
+  }
+
+  // Elige una canción para `mode` (sin la actual ni `exclude`). false si no hay ninguna.
+  // `takeRequest`: usar la que pidió el jugador desde el menú, si hay.
+  bool choose(library::Mode mode, library::Song& out, bool takeRequest, const std::string& exclude = "") {
+    if (takeRequest) {
       std::lock_guard lock(g_mutex);
       if (!g_requestedKey.empty()) {
         std::string key;
@@ -138,10 +163,13 @@ class Queue {
     for (const auto& s : all)
       if (!failed_.count(s.key)) cands.push_back(s);
     if (cands.empty()) return false;
-    if (cands.size() > 1) {  // no repetir la que acaba de sonar
-      cands.erase(std::remove_if(cands.begin(), cands.end(), [&](const library::Song& s) { return s.key == currentKey_; }),
+    auto drop = [&](const std::string& key) {
+      if (cands.size() <= 1 || key.empty()) return;
+      cands.erase(std::remove_if(cands.begin(), cands.end(), [&](const library::Song& s) { return s.key == key; }),
                   cands.end());
-    }
+    };
+    drop(currentKey_);  // no repetir la que acaba de sonar
+    drop(exclude);
     if (!cfg_.shuffle) {
       // Orden de la playlist: la siguiente a la actual.
       int curOrder = -1;
@@ -160,15 +188,12 @@ class Queue {
       if (std::find(recent_.begin(), recent_.end(), s.key) == recent_.end()) fresh.push_back(s);
     if (!fresh.empty()) cands.swap(fresh);
     out = cands[std::uniform_int_distribution<size_t>(0, cands.size() - 1)(rng_)];
-    recent_.push_back(out.key);
-    size_t keep = std::max<size_t>(1, std::min<size_t>(15, all.size() / 2));
-    while (recent_.size() > keep) recent_.pop_front();
     return true;
   }
 
   void pick(library::Mode mode, const TrackInfo& t, bool currentOk) {
     library::Song s;
-    if (!choose(mode, s)) {
+    if (!choose(mode, s, true)) {
       if (!idle_) {
         setStatus(std::string("no hay canciones para ") + library::modeName(mode) + ": no suena nada");
         idle_ = true;
@@ -179,17 +204,47 @@ class Queue {
       }
       unmute();
       clearNow();
+      clearNext();
       currentKey_.clear();
       return;
     }
     idle_ = false;
+    graceUntil_ = 0;
     // Lo que suena ahora no debe oírse mientras cambia (autoplay, otra categoría...).
     if (t.playing && !currentOk) mute();
     log::write("Musica (" + std::string(library::modeName(mode)) + "): " + describe(s));
+    remember(s.key, library::playable(mode).size());
     browser::playTrack(s.service, s.playlistId, s.id);
     pending_ = true;
     pendingSong_ = s;
     pendingSince_ = GetTickCount();
+  }
+
+  // Avisa a la extensión de cuál será la siguiente, para que enlace sin esperar al juego.
+  void planNext(library::Mode mode) {
+    unsigned rev = library::revision();
+    if (currentKey_.empty() || (nextFor_ == currentKey_ && nextMode_ == mode && nextRevision_ == rev)) return;
+    nextFor_ = currentKey_;
+    nextMode_ = mode;
+    nextRevision_ = rev;
+    library::Song s;
+    if (!choose(mode, s, false, currentKey_)) {
+      clearNext();
+      nextFor_ = currentKey_;
+      return;
+    }
+    if (s.key == next_.key) return;
+    next_ = s;
+    browser::setNext(s.service, s.playlistId, s.id);
+    log::write("Musica: siguiente en cola " + describe(s));
+  }
+
+  void giveUp(const TrackInfo& t) {
+    if (gaveUp_) return;
+    gaveUp_ = true;
+    setStatus("la extension no consigue reproducir canciones; revisa la pestana de musica");
+    if (t.playing) browser::pause();
+    unmute();
   }
 
   void tick() {
@@ -214,6 +269,7 @@ class Queue {
     bool known = !t.empty() && library::find(t, song);
     bool ok = known && library::allowed(song.contexts, mode);
     bool needPick = false;
+    DWORD now = GetTickCount();
 
     if (!wasActive_) {
       wasActive_ = true;
@@ -228,15 +284,17 @@ class Queue {
       }
     }
 
-    // 1) Pausa / volumen bajo según lo que pide el juego.
+    // 1) Pausa / carga / volumen bajo según lo que pide el juego.
     Hold hold = (Hold)g_hold.load();
+    bool holding = [](Hold h) { return h == Hold::Pause || h == Hold::Load; }(hold);
     if (hold != applied_) {
       log::write(std::string("Musica: ") + holdName(hold));
+      bool wasHolding = applied_ == Hold::Pause || applied_ == Hold::Load;
       if (applied_ == Hold::Duck) audio::setAppDucked(L"", -1.0f);
-      if (applied_ == Hold::Pause && wePaused_) resumePending_ = true;
-      if (hold == Hold::Pause) {
-        if (resumePending_) resumePending_ = false;  // sigue pausada por nosotros
-        else if (t.playing) {
+      if (hold == Hold::Load) afterLoad_ = true;
+      if (wasHolding && !holding && wePaused_) resumePending_ = true;
+      if (holding && !wasHolding) {
+        if (t.playing) {
           browser::pause();
           wePaused_ = true;
         }
@@ -245,15 +303,25 @@ class Queue {
       if (hold == Hold::Duck) audio::setAppDucked(browser::browserExe(), cfg_.duckLevel);
       applied_ = hold;
     }
-    if (applied_ == Hold::Pause || mode == library::Mode::Other) return;
+    if (holding || mode == library::Mode::Other) return;
 
-    // 2) Cambios que obligan a elegir: estado del juego, clasificación, tecla de siguiente.
+    // 2) Cambios que obligan a elegir: estado del juego, carga, clasificación, tecla de siguiente.
     if (mode != lastMode_) {
       lastMode_ = mode;
-      idle_ = false;
+      idle_ = gaveUp_ = false;
       failures_ = 0;
       if (!ok && !userPaused_) needPick = true;
       else if (ok) setStatus("");
+    }
+    if (afterLoad_) {
+      // Después de una pantalla de carga siempre empieza una canción nueva, aunque la anterior valga aquí.
+      afterLoad_ = false;
+      resumePending_ = false;
+      if (wePaused_ || t.playing) {
+        log::write("Musica: fin de la carga, cancion nueva.");
+        needPick = true;
+      }
+      wePaused_ = false;
     }
     if (unsigned rev = library::revision(); rev != lastRevision_) {
       lastRevision_ = rev;
@@ -268,7 +336,7 @@ class Queue {
       requested = !g_requestedKey.empty();
     }
     if (g_skip.exchange(false) || requested) {
-      userPaused_ = idle_ = false;
+      userPaused_ = idle_ = gaveUp_ = false;
       failures_ = 0;
       needPick = true;
       if (t.playing) mute();
@@ -289,7 +357,8 @@ class Queue {
         log::write("Musica: la extension no pudo reproducir " + describe(pendingSong_));
         failed_.insert(pendingSong_.key);
         pending_ = false;
-        needPick = ++failures_ < kMaxFailures;
+        if (++failures_ < kMaxFailures) needPick = true;
+        else giveUp(t);
       } else if (isPending && t.playing) {
         pending_ = false;
         failures_ = 0;
@@ -297,46 +366,66 @@ class Queue {
         userPaused_ = false;
         announce(song, t);
         setStatus("");
-        if (muted_) unmuteAt_ = GetTickCount() + 300;  // que no se oiga la cola de la anterior
-      } else if (GetTickCount() - pendingSince_ > kPendingTimeoutMs) {
+        if (muted_) unmuteAt_ = now + 300;  // que no se oiga la cola de la anterior
+      } else if (now - pendingSince_ > kPendingTimeoutMs) {
         log::write("Musica: la extension no empezo " + describe(pendingSong_) + " a tiempo.");
         pending_ = false;
         if (++failures_ < kMaxFailures) needPick = true;
-        else setStatus("la extension no responde; pulsa play en la pestana de musica");
+        else giveUp(t);
       } else {
         return;
       }
     }
 
-    if (muted_ && unmuteAt_ && GetTickCount() >= unmuteAt_) unmute();
-    if (muted_ && !pending_ && !needPick && GetTickCount() - mutedSince_ > 10000) unmute();  // nunca dejarlo callado
+    if (muted_ && unmuteAt_ && now >= unmuteAt_) unmute();
+    if (muted_ && !pending_ && !needPick && !graceUntil_ && now - mutedSince_ > 10000) unmute();  // nunca dejarlo callado
 
     // 4) Lo que hace el reproductor por su cuenta.
     if (!needPick && fresh && !t.empty()) {
-      if (t.ended) {
-        needPick = true;
-      } else if (song.key != currentKey_ || !known) {
-        if (ok) {  // el servicio pasó a otra canción válida de la playlist: se acepta
+      bool inGrace = graceUntil_ && now < graceUntil_;
+      if (known && song.key != currentKey_ && song.key == next_.key && ok) {
+        // La extensión pasó sola a la siguiente que le dijimos.
+        log::write("Musica: siguiente (enlazada por la extension): " + describe(song));
+        currentKey_ = song.key;
+        remember(song.key, library::playable(mode).size());
+        next_ = library::Song{};
+        graceUntil_ = 0;
+        failures_ = 0;
+        userPaused_ = false;
+        announce(song, t);
+        if (muted_) unmuteAt_ = now + 300;
+      } else if (t.ended || (song.key != currentKey_ || !known)) {
+        bool waitForExtension = !next_.key.empty() && !gaveUp_;
+        if (!t.ended && ok) {  // el servicio pasó a otra canción válida de la playlist: se acepta
           currentKey_ = song.key;
           announce(song, t);
-          if (muted_) unmuteAt_ = GetTickCount() + 300;
-        } else if (t.playing && !idle_) {  // autoplay, radio o una canción que no toca aquí
-          if (!known) log::write("Musica: cortando una cancion que no es de la playlist: " + text::toUtf8(t.title));
+          if (muted_) unmuteAt_ = now + 300;
+        } else if (waitForExtension && !graceUntil_) {
+          graceUntil_ = now + 4000;  // la extensión tiene la siguiente: darle tiempo a ponerla
+          if (t.playing && !ok) mute();
+        } else if (!inGrace && (t.ended || (t.playing && !idle_))) {
+          if (!known && !t.ended) log::write("Musica: cortando una cancion que no es de la playlist: " + text::toUtf8(t.title));
           needPick = true;
         }
       } else if (!ok && t.playing && !idle_) {
         needPick = true;  // se reclasificó la que suena
       }
       // ¿Pausó el usuario?
-      if (!t.playing && wasPlaying_ && !wePaused_ && !t.ended) userPaused_ = true;
+      if (!t.playing && wasPlaying_ && !wePaused_ && !t.ended && !graceUntil_) userPaused_ = true;
       if (t.playing && !wasPlaying_) {
         userPaused_ = false;
         if (idle_ && !ok) needPick = true;  // volvió a darle a play: sigue sin haber canciones aquí
       }
       wasPlaying_ = t.playing;
     }
+    if (graceUntil_ && now >= graceUntil_ && !needPick) {
+      graceUntil_ = 0;
+      log::write("Musica: la extension no puso la siguiente; la elige el juego.");
+      needPick = true;
+    }
 
-    if (needPick && failures_ < kMaxFailures) pick(mode, t, ok);
+    if (needPick && !gaveUp_) pick(mode, t, ok);
+    if (!pending_ && !idle_ && !gaveUp_) planNext(mode);
   }
 };
 

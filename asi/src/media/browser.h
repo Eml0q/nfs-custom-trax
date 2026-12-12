@@ -20,6 +20,9 @@ std::wstring browserExe();
 bool takeFailedTrack(std::string& id);
 
 void playTrack(const std::string& service, const std::string& playlistId, const std::string& id);
+// La siguiente canción de la cola: la extensión la pone en cuanto termine la actual, sin esperar al juego.
+// Con id vacío se borra.
+void setNext(const std::string& service, const std::string& playlistId, const std::string& id);
 void play();
 void pause();
 void refresh();

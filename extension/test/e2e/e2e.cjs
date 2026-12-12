@@ -203,6 +203,17 @@ const check = (cond, label) => {
   st = await waitMsg((m) => m.type === "state" && m.id === "auto0000001");
   check(st && st.ended === true && st.inLibrary === false, "informa la canción ajena con ended e inLibrary:false");
 
+  // Cola tipo iPod: con setNext, al terminar la canción la extensión pone sola la siguiente.
+  toExt({ cmd: "playTrack", service: "ytmusic", playlistId: "PLtest123456", id: "aaaaaaaaaa3" });
+  await waitMsg((m) => m.type === "state" && m.id === "aaaaaaaaaa3" && m.playing && !m.ended);
+  toExt({ cmd: "setNext", service: "ytmusic", playlistId: "PLtest123456", id: "aaaaaaaaaa4" });
+  await wait(3000);
+  fromExt.length = 0;
+  await ytTab.evaluate(() => { fake.t = fake.d - 0.3; });
+  st = await waitMsg((m) => m.type === "state" && m.id === "aaaaaaaaaa4" && m.playing, 15000);
+  check(!!st, "setNext: al terminar pone sola la siguiente del juego");
+  check(!fromExt.some((m) => m.type === "result"), "setNext no manda result (no es una petición del juego)");
+
   // Spotify
   await popup.fill("#link", `https://open.spotify.com/intl-es/playlist/${SP_PL}?si=1`);
   await popup.click("#addBtn");

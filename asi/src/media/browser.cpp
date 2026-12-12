@@ -408,6 +408,9 @@ bool takeFailedTrack(std::string& id) {
 void playTrack(const std::string& service, const std::string& playlistId, const std::string& id) {
   sendJson({{"cmd", "playTrack"}, {"service", service}, {"playlistId", playlistId}, {"id", id}});
 }
+void setNext(const std::string& service, const std::string& playlistId, const std::string& id) {
+  sendJson({{"cmd", "setNext"}, {"service", service}, {"playlistId", playlistId}, {"id", id}});
+}
 void play() { sendJson({{"cmd", "play"}}); }
 void pause() { sendJson({{"cmd", "pause"}}); }
 void refresh() { sendJson({{"cmd", "refresh"}}); }

@@ -87,7 +87,7 @@ void updateHold(FlowState state) {
   player::Hold hold = player::Hold::None;
   if (cfg.pauseWithGame) {
     if (isLoading(state)) {
-      hold = player::Hold::Pause;
+      hold = player::Hold::Load;
     } else if (state == FlowState::Racing || state == FlowState::InFrontend) {
       if (anyPushed(kPauseScreens, std::size(kPauseScreens)))
         hold = player::Hold::Pause;
@@ -107,6 +107,7 @@ DWORD g_candidateSince = 0;
 
 // Parámetros de la carrera (speed2.exe v1.2). Deducidos del código que elige el marcador (0x5F1840) y la
 // lista de circuitos por tipo (0x56C500); pendientes de confirmar en el juego con el diagnóstico de abajo.
+constexpr std::uintptr_t kRaceActive = 0x0089E7B0;  // int: 1 = hay una prueba en marcha, 0 = modo libre
 constexpr std::uintptr_t kRaceHumans = 0x0089E7C0;  // int: jugadores humanos (1, o 2 a pantalla partida)
 constexpr std::uintptr_t kRaceAI = 0x0089E7C4;      // int: rivales de la CPU
 constexpr std::uintptr_t kRaceDrag = 0x0089E7D8;    // bool
@@ -148,15 +149,14 @@ library::Mode detectMode(FlowState state) {
   if (state != FlowState::Racing) return library::Mode::Other;
   bool hudDrift = pushed(kHudDrift), hudDrag = pushed(kHudDrag), hudRace = anyPushed(kRaceHuds, std::size(kRaceHuds));
   logDiagnostics(hudDrift, hudDrag, hudRace);
+  // 0x89E7B0 vale 1 mientras hay una prueba en marcha y 0 en el modo libre (del modo carrera y del menú
+  // principal). Comprobado con el log de Joel (v0.9.1). También lo usa el juego en 0x578200 para elegir la
+  // música del modo libre.
+  if (*reinterpret_cast<volatile int*>(kRaceActive) == 0) return library::Mode::FreeRoam;
   bool drift = hudDrift || *reinterpret_cast<volatile std::uint8_t*>(kRaceDrift) != 0;
   bool drag = hudDrag || *reinterpret_cast<volatile std::uint8_t*>(kRaceDrag) != 0;
   if (drift) return library::Mode::Drift;
   if (drag) return library::Mode::Drag;
-  // El modo libre usa el mismo marcador que una carrera normal: se distingue porque no hay rivales.
-  bool special = *reinterpret_cast<volatile std::uint8_t*>(kRaceFlag20) != 0 ||
-                 *reinterpret_cast<volatile int*>(kRaceFlag20b) != 0;
-  int ai = *reinterpret_cast<volatile int*>(kRaceAI);
-  if (special || ai <= 0 || !hudRace) return library::Mode::FreeRoam;
   return library::Mode::Race;
 }
 

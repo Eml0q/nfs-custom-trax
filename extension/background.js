@@ -18,6 +18,9 @@ let lastSentState = "";
 let lastSentAt = 0;
 let lastError = "";
 const reading = new Set(); // claves de playlists que se están leyendo
+// Siguiente canción que eligió el juego (setNext): se pone en cuanto termina la actual, sin esperar al juego.
+let nextTrack = null;
+let advancing = false;
 
 // ---------- almacenamiento ----------
 // playlists: [{ service, playlistId, url, name, tracks, updatedAt, error }]
@@ -128,16 +131,12 @@ async function gameCommand(msg) {
   switch (msg.cmd) {
     case "playTrack": {
       if (!SERVICES[msg.service] || !msg.id) return result(msg, false, "playTrack necesita service e id");
-      // Pausar lo que suene en otros servicios/pestañas.
-      for (const [tabId, s] of sites) if (s.service !== msg.service && s.state?.playing) s.port.postMessage({ cmd: "pause" });
-      const playlist = (await getPlaylists()).find((p) => p.service === msg.service && p.playlistId === msg.playlistId);
-      const r = await requestSite(msg.service, { cmd: "playTrack", playlistId: msg.playlistId || "", id: String(msg.id) }, {
-        openUrl: playlist?.url || SERVICES[msg.service].origin,
-        timeoutMs: 45000,
-        makeCurrent: true,
-      });
+      const r = await startTrack(msg);
       return result(msg, r.ok, r.error, { id: String(msg.id), service: msg.service });
     }
+    case "setNext":
+      nextTrack = msg.id && SERVICES[msg.service] ? { service: msg.service, playlistId: msg.playlistId || "", id: String(msg.id) } : null;
+      return;
     case "play":
     case "pause":
     case "setVolume": {
@@ -151,6 +150,30 @@ async function gameCommand(msg) {
       return result(msg, true);
     default:
       return result(msg, false, `comando desconocido: ${msg.cmd}`);
+  }
+}
+
+async function startTrack(t) {
+  // Pausar lo que suene en otros servicios/pestañas.
+  for (const [tabId, s] of sites) if (s.service !== t.service && s.state?.playing) s.port.postMessage({ cmd: "pause" });
+  const playlist = (await getPlaylists()).find((p) => p.service === t.service && p.playlistId === t.playlistId);
+  return requestSite(t.service, { cmd: "playTrack", playlistId: t.playlistId || "", id: String(t.id) }, {
+    openUrl: playlist?.url || SERVICES[t.service].origin,
+    timeoutMs: 45000,
+    makeCurrent: true,
+  });
+}
+
+// La canción terminó (o el servicio quiso pasar a otra por su cuenta): poner ya la siguiente del juego.
+async function autoAdvance() {
+  const t = nextTrack;
+  nextTrack = null;
+  advancing = true;
+  try {
+    const r = await startTrack(t);
+    if (!r.ok) gameLog(`no pude poner la siguiente (${t.service}:${t.id}): ${r.error || "fallo"}`);
+  } finally {
+    advancing = false;
   }
 }
 
@@ -278,6 +301,7 @@ chrome.runtime.onConnect.addListener(async (port) => {
     if (msg.type === "state") {
       site.state = msg;
       pushState();
+      if (msg.ended && nextTrack && !advancing && tabId === currentTabId()) autoAdvance();
     } else if (msg.type === "reply") {
       const p = pending.get(msg.reqId);
       if (p) {

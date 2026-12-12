@@ -82,6 +82,7 @@ El juego lo copia a `NFSMusicPlayer.log`.
 | `{"cmd":"play"}` / `{"cmd":"pause"}` | Reanudar / pausar la pestaña que suena. |
 | `{"cmd":"setVolume","value":0.25}` | Volumen 0..1 del reproductor (para bajar el volumen en diálogos). Opcional: si el sitio no lo permite, responder `result` con `ok:false` y el juego usará el mezclador de Windows. |
 | `{"cmd":"refresh"}` | Volver a leer las playlists y mandar `library`. |
+| `{"cmd":"setNext","service":"tidal","playlistId":"…","id":"…"}` | La siguiente canción de la cola (estilo iPod). Cuando la actual termine (o el servicio intente pasar a otra por su cuenta), la extensión la pone **ella sola**, sin esperar al juego, y no manda `result`. El juego la reenvía cada vez que cambia (otra canción, otro modo de juego, otra clasificación). Con `id` vacío se borra. El juego ve el cambio en `state` y lo da por bueno. |
 
 ## Reglas para cada sitio (`extension/sites/*.js`)
 
