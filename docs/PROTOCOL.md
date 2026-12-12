@@ -1,27 +1,82 @@
-# Protocolo ASI ↔ Companion (borrador v0)
+# Protocolo juego ↔ extensión (v2)
 
-- Transporte: named pipe `\\.\pipe\NFSMusicPlayer`. El companion es el servidor; el ASI se conecta y reintenta si no está.
-- Formato: una línea JSON por mensaje (UTF-8, terminada en `\n`).
-- El ASI nunca bloquea el hilo del juego: lee y escribe el pipe en un hilo propio.
+El `.asi` abre un servidor WebSocket en `127.0.0.1:26541` (`[Navegador] Puerto` en `NFSMusicPlayer.ini`).
+La extensión del navegador ("NFS Custom Trax") se conecta como cliente. Solo se aceptan conexiones con
+cabecera `Origin` `chrome-extension://…` o `moz-extension://…`.
 
-## ASI → Companion
-| type | Campos | Cuándo |
-|---|---|---|
-| `hello` | `game` (`ug1`/`ug2`/`mw`/`carbon`), `gameVersion`, `modVersion` | Al conectar |
-| `state` | `state`: `frontend` \| `loading` \| `race` \| `paused` \| `postrace` | Cada cambio de estado |
-| `volume` | `music`: 0.0–1.0 | Cuando el jugador cambia el volumen de música del juego |
-| `command` | `action`: `next` \| `previous` \| `toggle` | Atajos de teclado/mando |
-| `bye` | — | Al cerrar el juego |
+Cada mensaje WebSocket es **un objeto JSON** (texto UTF-8). Los campos desconocidos se ignoran.
 
-## Companion → ASI
-| type | Campos | Cuándo |
-|---|---|---|
-| `track` | `title`, `artist`, `album`, `durationMs`, `service` | Cada cambio de canción (el ASI muestra el aviso) |
-| `status` | `playing`: bool, `service`, `error?` | Cambios de estado de reproducción o errores |
+## Principio
 
-## Ejemplo
+**El juego lleva la cola.** La extensión no decide qué suena: informa de las playlists y del estado del
+reproductor, y obedece `playTrack`. El juego elige cada canción según el estado (menús, carrera, drift,
+drag, mundo libre) y la clasificación del jugador.
+
+Si la extensión no está conectada (o no hay ninguna pestaña de música abierta), el juego usa el EA Trax
+original.
+
+## Identificadores
+
+- `service`: `"spotify"`, `"ytmusic"` o `"tidal"`.
+- `playlistId`: el id de la playlist en ese servicio (Spotify `37i9dQ…`, YT Music `PL…`/`VL…` sin `VL`, TIDAL uuid).
+- `id`: el id de la canción en ese servicio (Spotify track id, YT `videoId`, TIDAL track id numérico como texto).
+- La clave única de una canción en el juego es `service + ":" + id`.
+
+## Extensión → juego
+
+### `hello` (al conectar)
+```json
+{"type":"hello","protocol":2,"version":"0.2.0","browser":"chrome.exe"}
 ```
-ASI → {"type":"hello","game":"ug2","gameVersion":"1.2","modVersion":"0.1.0"}
-ASI → {"type":"state","state":"race"}
-CMP → {"type":"track","title":"Riders on the Storm","artist":"Snoop Dogg & The Doors","album":"","durationMs":214000,"service":"spotify"}
+`browser` es el ejecutable del navegador (el juego lo usa para bajar/silenciar su volumen con el mezclador de Windows).
+
+### `library` (al conectar y cada vez que cambia una playlist)
+Todas las playlists que el usuario añadió en la extensión, completas (no solo lo visible en pantalla).
+```json
+{"type":"library","playlists":[
+  {"service":"spotify","playlistId":"37i9dQZF1DX…","name":"Racing","url":"https://open.spotify.com/playlist/…",
+   "tracks":[{"id":"4uLU6hMCjMI75M1A2tKUQC","title":"…","artist":"…","album":"…","durationMs":214000}]}
+]}
 ```
+- Solo canciones que pertenecen de verdad a la playlist (nada de autoplay/radio/"sugerencias").
+- `durationMs` puede ser 0 si no se conoce.
+
+### `state` (cada vez que cambia algo y como latido cada 2 s)
+```json
+{"type":"state","tabOpen":true,"service":"spotify","playlistId":"…","id":"4uLU6h…",
+ "title":"…","artist":"…","album":"…","playing":true,"positionMs":61000,"durationMs":214000,"ended":false}
+```
+- `tabOpen:false` (sin más campos) si no hay ninguna pestaña de música.
+- `id` puede ir vacío si la página no lo expone; el juego entonces compara por `title`+`artist`.
+- `ended:true` cuando la canción terminó (o faltan menos de ~1 s). Es la señal para que el juego mande la siguiente.
+
+### `result` (respuesta a un comando)
+```json
+{"type":"result","cmd":"playTrack","ok":false,"error":"no encuentro la canción en la playlist"}
+```
+
+### `log`
+```json
+{"type":"log","text":"[spotify] …"}
+```
+El juego lo copia a `NFSMusicPlayer.log`.
+
+## Juego → extensión
+
+| Comando | Significado |
+|---|---|
+| `{"cmd":"playTrack","service":"spotify","playlistId":"…","id":"…"}` | Reproducir **esa** canción (dentro de su playlist si es posible). Si la pestaña de ese servicio no está abierta, abrirla. |
+| `{"cmd":"play"}` / `{"cmd":"pause"}` | Reanudar / pausar la pestaña que suena. |
+| `{"cmd":"setVolume","value":0.25}` | Volumen 0..1 del reproductor (para bajar el volumen en diálogos). Opcional: si el sitio no lo permite, responder `result` con `ok:false` y el juego usará el mezclador de Windows. |
+| `{"cmd":"refresh"}` | Volver a leer las playlists y mandar `library`. |
+
+## Reglas para cada sitio (`extension/sites/*.js`)
+
+- Detectar la plataforma solo con el enlace: `open.spotify.com/playlist/…` → spotify,
+  `music.youtube.com/playlist?list=…` → ytmusic, `tidal.com/…/playlist/…` o `listen.tidal.com/playlist/…` → tidal.
+- Leer la playlist entera desplazando la lista (están virtualizadas) y guardarla en `chrome.storage`
+  para no tener que releerla cada vez.
+- `playTrack` debe empezar la canción pedida sin que el usuario haga clic (el usuario pulsa play una vez al
+  abrir la pestaña para que el navegador permita el audio).
+- Desactivar o ignorar el autoplay/radio del servicio: si el servicio pasa a una canción que no es de la
+  playlist, informar `state` igualmente; el juego la cortará.
